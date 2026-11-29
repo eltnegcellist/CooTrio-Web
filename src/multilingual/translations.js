@@ -1,4 +1,4 @@
-import {ADDITIONAL_LOCALES,ADDITIONAL_TRANSLATIONS,EXTRA_UI_ROWS} from './additional-translations.js';
+import {ADDITIONAL_LOCALES,ADDITIONAL_TRANSLATIONS,EXTRA_UI_ROWS} from './additional-translations.js?v=20261129-asr-labels';
 import {DEVELOPER_TRANSLATIONS} from './developer-translations.js';
 import {appendOperationalMessages} from './operational-messages.js?v=20261020-ui-audit-v3';
 // Shared with Android. These are UI strings, never translations of user speech.
@@ -20,6 +20,8 @@ export const CATALOG = [
 ["セマンティックモデルを初期化しています…","Initializing the semantic model…","Semantisches Modell wird initialisiert…","Initialisation du modèle sémantique…","의미 분석 모델 초기화 중…","กำลังเริ่มใช้งานโมเดลวิเคราะห์ความหมาย…"],
 ["音声認識モデルを初期化しています…","Initializing the speech recognition model…","Spracherkennungsmodell wird initialisiert…","Initialisation du modèle de reconnaissance vocale…","음성 인식 모델 초기화 중…","กำลังเริ่มใช้งานโมเดลรู้จำเสียง…"],
 ["音声認識モデルをダウンロードしています…","Downloading the speech recognition model…","Spracherkennungsmodell wird heruntergeladen…","Téléchargement du modèle de reconnaissance vocale…","음성 인식 모델 다운로드 중…","กำลังดาวน์โหลดโมเดลรู้จำเสียง…"],
+["音声認識を準備しています…","Preparing speech recognition…","Spracherkennung wird vorbereitet…","Préparation de la reconnaissance vocale…","음성 인식을 준비하고 있어요…","กำลังเตรียมการรู้จำเสียงพูด…"],
+["音声認識の準備ができました","Speech recognition is ready","Die Spracherkennung ist bereit","La reconnaissance vocale est prête","음성 인식 준비가 끝났어요","การรู้จำเสียงพูดพร้อมใช้งานแล้ว"],
 ["音声モデルを準備しています","Preparing the speech model","Sprachmodell wird vorbereitet","Préparation du modèle vocal","음성 모델 준비 중","กำลังเตรียมโมเดลเสียง"],
 ["準備中でも言語を変更できます。","You can change languages while it prepares.","Du kannst die Sprache auch während der Vorbereitung ändern.","Vous pouvez changer de langue pendant la préparation.","준비 중에도 언어를 변경할 수 있어요.","คุณยังเปลี่ยนภาษาได้ระหว่างเตรียมระบบ"],
 ["音声モデルの取得状況","Speech model download progress","Fortschritt beim Sprachmodell","Progression du modèle vocal","음성 모델 다운로드 진행률","ความคืบหน้าการดาวน์โหลดโมเดลเสียง"],

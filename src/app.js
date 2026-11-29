@@ -16,7 +16,7 @@ import { inspectMoonshineCacheInventory, inspectMoonshineManifestCache } from '.
 import { MultilingualClient } from './multilingual/client.js';
 import {MOONSHINE_SPECIALIST_LANGUAGES,FIXED_ASR_LANGUAGES,FIXED_ASR_MODELS,createFixedLocaleAsr} from './multilingual/specialist-asr.js';
 import { LanguageSemanticClient } from './multilingual/semantic-client.js';
-import { installLanguageUI } from './multilingual/ui.js?v=20261127-language-last';
+import { installLanguageUI } from './multilingual/ui.js?v=20261129-asr-labels';
 import { describeError } from './multilingual/translations.js?v=20261022-speech-language-redetect-r1';
 import { createConfirmation } from './multilingual/confirmation.js';
 import { meaningfulSpeech, LANGUAGE_KEY } from './multilingual/core.js';
@@ -62,7 +62,7 @@ const ui = {
 };
 
 const CURRENT_SETUP_REVISION = 'moonshine-streaming-qwen3-prerecorded-1202-v11';
-const WEB_BUILD = '20261109-public-v1.3.0';
+const WEB_BUILD = '20261109-public-v1.3.1';
 
 const STORAGE = {
   setupRevision:'emma_web_setup_revision',
@@ -320,18 +320,17 @@ multilingual=new MultilingualClient({...whisperPerformanceSettings(),onStatus:da
   const recognition=data.stage==='detecting-language'||data.stage==='transcribing';
   if(recognition)multilingualAsrDiagnostic.stage=data.stage;
   if(data.detectedLanguage)multilingualAsrDiagnostic.detectedLanguage=data.detectedLanguage;
-  const key=data.stage==='loading'?'モデルを読み込んでいます…':
+  const key=data.stage==='progress'?'音声認識モデルをダウンロードしています…':
     data.stage==='detecting-language'?'発話の言語を判定しています…':
-    data.stage==='transcribing'?'聞き取っています…':'モデルを準備しています…';
-  languageUI.setStatus(data.stage==='progress'?'音声認識モデルをダウンロードしています…':key,
-    {...data,phase:data.stage==='progress'?'download':recognition?'ready':'loading'});
-  const message=languageUI.translate(key),percent=data.total?data.loaded/data.total*100:0;
+    data.stage==='transcribing'?'聞き取っています…':'音声認識を準備しています…';
+  languageUI.setStatus(key,{...data,phase:data.stage==='progress'?'download':recognition?'ready':'loading'});
+  const percent=data.total?data.loaded/data.total*100:0;
   if(recognition){
     setState('thinking',key,
       data.stage==='detecting-language'?'音声から言語を確認しています。':'Whisperで音声を認識しています。');
   }else{
-    showProgress(true,percent,message);showOnboardingProgress(true,percent,message);
-    multilingualStatus({...data,message});
+    showProgress(true,percent,key);showOnboardingProgress(true,percent,key);
+    multilingualStatus({...data,message:languageUI.translate(key)});
   }
 }});
 specialistSemantic=new MultilingualClient({...whisperPerformanceSettings(),semanticOnly:true});
@@ -1277,8 +1276,8 @@ async function startEmma({ auto = false } = {}) {
 
     // Only after real capture is active do we prepare the local ASR/TTS models.
     // This prevents model startup from blocking the microphone permission UI.
-    setState('thinking','みつことばを準備しています','マイクは起動済みです。Moonshineと音声モデルを準備しています。');
-    showProgress(true,0,'Moonshineを準備しています…');
+    setState('thinking','みつことばを準備しています','音声認識を準備しています…');
+    showProgress(true,0,'音声認識を準備しています…');
     await ensurePersistentModelStorage({request:true});
     await withTimeout(
       initWorkers(),
@@ -1606,12 +1605,10 @@ async function startMoonshineCapture() {
 async function initWorkers() {
   const selectionEpoch=modelSelectionEpoch;
   if(!asrInfoCache){
-    const asrPreparing=languageUI.language==='ja'||MOONSHINE_SPECIALIST_LANGUAGES.includes(languageUI.language)
-      ?'Moonshineを準備しています…':languageUI.language==='en'?'Whisperを準備しています…':
-        '選択した言語の専用ASRを準備しています…';
+    const asrPreparing='音声認識を準備しています…';
     showProgress(true,0,asrPreparing);
     showOnboardingProgress(true,0,asrPreparing);
-    languageUI.setStatus('モデルを準備しています…',{phase:'loading'});
+    languageUI.setStatus(asrPreparing,{phase:'loading'});
     if(languageUI.language==='ja'){
       const info=await initMoonshine({selectionEpoch});
       if(selectionEpoch!==modelSelectionEpoch)throw Error('Language operation cancelled');
@@ -1622,16 +1619,18 @@ async function initWorkers() {
       const engine=await createFixedLocaleAsr(locale,{voskArchive:['fr','hi'].includes(locale)?
         document.getElementById('localeVoskArchive')?.files?.[0]:null,onProgress:event=>{
         if(selectionEpoch!==modelSelectionEpoch)return;
-        if(event.stage==='stage'&&event.message)languageUI.setStatus(event.message,{phase:'loading'});
+        if(event.stage==='stage')languageUI.setStatus(asrPreparing,{phase:'loading'});
         if(event.stage==='vosk-model-downloading')
           languageUI.setStatus('音声認識モデルをダウンロードしています…',{phase:'download'});
-        if(event.stage==='progress'&&event.total){
-          languageUI.setStatus('音声認識モデルをダウンロードしています…',{loaded:event.loaded,total:event.total,phase:'download'});
+        if((event.stage==='progress'||event.type==='progress')&&event.total){
+          const cached=event.detail?.source==='cache';
+          const status=cached?asrPreparing:'音声認識モデルをダウンロードしています…';
+          languageUI.setStatus(status,{loaded:event.loaded,total:event.total,phase:cached?'loading':'download'});
           const percent=event.loaded/event.total*100;
-          showProgress(true,percent,'ダウンロードを続けています…');
-          showOnboardingProgress(true,percent,'ダウンロードを続けています…');
+          showProgress(true,percent,status);
+          showOnboardingProgress(true,percent,status);
         }
-        if(event.stage==='vosk-model-preparing')languageUI.setStatus('モデルを準備しています…',{phase:'loading'});
+        if(event.stage==='vosk-model-preparing')languageUI.setStatus(asrPreparing,{phase:'loading'});
       }});
       if(selectionEpoch!==modelSelectionEpoch){
         engine.close();throw Error('Language operation cancelled');
@@ -1713,11 +1712,11 @@ async function initMoonshine({selectionEpoch=modelSelectionEpoch}={}) {
   lastMoonshineDiagnostics=diagnostics;
   let manifest=null;
   moonshineStage='runtime';
-  showMoonshineProgress(0,'Moonshineの実行エンジンを準備しています…');
+  showMoonshineProgress(0,'音声認識を準備しています…');
   const client=new MoonshineAsrClient({onEvent:event=>{
     if(event.type==='stage'){
       moonshineStage=event.stage;
-      showMoonshineProgress(1,event.message);
+      showMoonshineProgress(1,'音声認識を準備しています…');
     } else if(event.type==='manifest'){
       manifest=event.manifest;
       // Take the pre-download cache snapshot before releasing Worker initialization.
@@ -1743,10 +1742,11 @@ async function initMoonshine({selectionEpoch=modelSelectionEpoch}={}) {
       const action=source==='cache'?'端末から読み込んでいます':source==='network'?'ダウンロードしています':'準備しています';
       const sizeText=total?` ${(loaded/1e6).toFixed(1)} / ${(total/1e6).toFixed(1)} MB`:` ${(loaded/1e6).toFixed(1)} MB`;
       const message=`Moonshine 日本語${modelLabel} Streamingを${action}…${sizeText}${fileName?'（'+fileName+'）':''}`;
-      showMoonshineProgress(progress,message);
-      const initializing=Number(total)>0&&Number(loaded)>=Number(total);
-      languageUI?.setStatus(initializing?'音声認識モデルを初期化しています…':
-        source==='network'?'音声認識モデルをダウンロードしています…':'モデルを準備しています…',
+      const initializing=total>0&&loaded>=total;
+      const status=initializing?'音声認識モデルを初期化しています…':
+        source==='network'?'音声認識モデルをダウンロードしています…':'音声認識を準備しています…';
+      showMoonshineProgress(progress,status,sizeText);
+      languageUI?.setStatus(status,
         initializing?{phase:'asr-initializing'}:
           {loaded,total,phase:source==='network'?'asr-download':'asr-loading'});
       if(ui.asrModelStatus)ui.asrModelStatus.textContent=message;
@@ -1787,7 +1787,7 @@ async function initMoonshine({selectionEpoch=modelSelectionEpoch}={}) {
     moonshineStage='ready';
     moonshineTranscriber?.close?.();
     moonshineTranscriber=client;
-    showMoonshineProgress(100,`Moonshine 日本語${modelLabel}を準備できました`);
+    showMoonshineProgress(100,'音声認識の準備ができました');
     if(ui.asrModelStatus)ui.asrModelStatus.textContent=
       `現在：${modelLabel}。準備完了。${diagnostics.networkFiles?'必要なモデルを取得しました。':'保存済みモデルを読み込みました。'}`;
     return {kind:'moonshine',engine:'moonshine',model:result.model,architecture:result.architecture,license:'MIT',device:'wasm-cpu',worker:'dedicated'};
@@ -1819,9 +1819,9 @@ function requestBackgroundModelContinuation() {
     .catch(()=>{});
 }
 
-function showMoonshineProgress(progress,message) {
-  showProgress(true,progress,message);
-  showOnboardingProgress(true,progress,message);
+function showMoonshineProgress(progress,message,detail='') {
+  showProgress(true,progress,message,detail);
+  showOnboardingProgress(true,progress,message,detail);
 }
 
 async function ensureWorkersForDebug() {
@@ -2670,17 +2670,17 @@ function setBusy(value) {
   if(ui.manualReplyButton) ui.manualReplyButton.disabled=Boolean(value)||!running;
 }
 
-function showProgress(show,value=0,text='') {
+function showProgress(show,value=0,text='',detail='') {
   ui.progressWrap.classList.toggle('hidden',!show);
   ui.progressWrap.setAttribute('aria-hidden',String(!show));
   ui.progressBar.style.width=`${Math.max(0,Math.min(100,value))}%`;
-  ui.progressText.textContent=languageUI?.translate(text)??text;
+  ui.progressText.textContent=(languageUI?.translate(text)??text)+detail;
 }
 
-function showOnboardingProgress(show,value=0,text='') {
+function showOnboardingProgress(show,value=0,text='',detail='') {
   ui.onboardingProgress.classList.toggle('hidden',!show);
   ui.onboardingProgressBar.style.width=`${Math.max(0,Math.min(100,value))}%`;
-  ui.onboardingProgressText.textContent=languageUI?.translate(text)??text;
+  ui.onboardingProgressText.textContent=(languageUI?.translate(text)??text)+detail;
 }
 
 function showConversation(parentText,emmaText,route='generic') {
