@@ -1,5 +1,5 @@
 {
-  "version": "v1.3.0",
+  "version": "v1.3.1",
   "models": {
     "ruri": {
       "url": "https://raw.githubusercontent.com/eltnegcellist/ruri_int8/181a9f2a8b3706d430116ed8ae992866cb603b26/model.onnx",
@@ -20,8 +20,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 4217,
-      "sha256": "6a1814fadb191012885960922486d2d0b95cdaf917350ca3d7c4c6480507c648"
+      "bytes": 4382,
+      "sha256": "76c80ce1d33bbdcc6d371a887a60d15c3551f2ea518aa5809aef248a14d13bfa"
     },
     {
       "path": "SILERO_VAD.md",
@@ -14035,8 +14035,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 124774,
-      "sha256": "20b2d69acdfd4b61e5332cf5ac352e8bdae809c358fb4dfa833a122b8cb4b4ad"
+      "bytes": 124791,
+      "sha256": "888f018623e7fca44df0b20f6ca8c6f09f2767a857cecf184010bc09cd68eb9e"
     },
     {
       "path": "licenses/CURRENT-LICENSE-DIGESTS.json",
@@ -14320,8 +14320,8 @@
     },
     {
       "path": "service-worker.js",
-      "bytes": 21925,
-      "sha256": "f7ec2bbc7c1bd033fe464f199ed2c7c3ae97d5944f34562337431327bd658479"
+      "bytes": 22071,
+      "sha256": "e2b0a914c20d869f57ffcdfa3aad55af30ab0b677424b93df0742f188a62c0c6"
     },
     {
       "path": "shared/play-topics.json",
@@ -14345,8 +14345,8 @@
     },
     {
       "path": "src/app.js",
-      "bytes": 150318,
-      "sha256": "8b308102f762a924d08a98a51de9c0dc34df7d17c76f973cc4320f45d6f7dbca"
+      "bytes": 150036,
+      "sha256": "1f660d0ef6df8b32b633de9040cb2f2ce879023c1bd1f61df966f2ab9411148b"
     },
     {
       "path": "src/asr-client.js",
@@ -14540,8 +14540,8 @@
     },
     {
       "path": "src/multilingual/additional-translations.js",
-      "bytes": 196444,
-      "sha256": "4f59e50c4b43e09aa6c03fa4863f3bffd38ce3799101ea3461b0a23b648f2366"
+      "bytes": 197076,
+      "sha256": "2700b8819d7f4a2f179c42df469efcf4aedc390ec8447e3a1eec76ef554574f5"
     },
     {
       "path": "src/multilingual/assets.js",
@@ -14635,13 +14635,13 @@
     },
     {
       "path": "src/multilingual/translations.js",
-      "bytes": 123897,
-      "sha256": "2700fce583e98908f11f1b10e5aced24bdf3a7e7e97962003b2973edd013f2d3"
+      "bytes": 124495,
+      "sha256": "f05e88e4f6222636f01a3294f5d9a34336535cc4c81f25002e223aeb28b56cab"
     },
     {
       "path": "src/multilingual/ui.js",
-      "bytes": 18376,
-      "sha256": "ef5090f7b9b00923ab9133ff52feda5c9f313e2449646cf9cfcaeb3498899b49"
+      "bytes": 18402,
+      "sha256": "c059ebc58e7d2546e9a7356ca50510c307b97b316b486fa5a119f19bb101cf63"
     },
     {
       "path": "src/multilingual/vosk-archive-worker.js",

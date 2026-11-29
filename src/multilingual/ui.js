@@ -1,22 +1,21 @@
 import {LANGUAGES,LANGUAGE_NAMES,LANGUAGE_KEY,LANGUAGE_MODE_KEY,resolveLanguage,browserLanguages} from './core.js';
 import { enhanceChoiceSelect, syncChoiceButtons } from '../settings-choice-buttons.js';
-import {translate} from './translations.js?v=20261027-twelve-locale-r1';
+import {translate} from './translations.js?v=20261129-asr-labels';
 import {renderLocalizedAbout} from './about-page.js';
 import {installSettingsSharing} from '../settings-sharing.js';
 import {installWhyPage} from './why-page.js';
-// Disclose the fixed specialist provider; Whisper is used only by Multilingual.
-// This is UI disclosure, not a claim that natural-speech QA is complete.
-const ASR_PROVIDER_NOTICE={
-  de:'Spracherkennung: Moonshine Small Streaming (Beta).',
-  es:'Reconocimiento de voz: Moonshine Small Streaming (beta).',
-  zh:'语音识别：Moonshine Tiny Streaming（测试版）。',
-  ar:'التعرف على الكلام: Moonshine Tiny Streaming (نسخة تجريبية).',
-  vi:'Nhận dạng giọng nói: Moonshine Tiny Streaming (thử nghiệm).',
-  tl:'Pagkilala sa boses: Moonshine Tiny Streaming (beta).',
-  fr:'Reconnaissance vocale : Vosk Small. Téléchargement automatique au premier démarrage, puis conservation sur cet appareil.',
-  ko:'한국어 음성 인식: SenseVoice Small INT8. 처음 시작할 때 모델을 내려받고 이 기기에 저장해요.',
-  th:'ภาษาไทย: PengChengStarling รุ่นทดลอง ดาวน์โหลดโมเดลประมาณ 350 MB ครั้งแรกและเก็บในอุปกรณ์ ไม่มีการใช้ Whisper',
-  hi:'हिन्दी Vosk Small: पहली बार मॉडल अपने आप डाउनलोड होगा और इसी डिवाइस पर सुरक्षित रहेगा।'
+// Setup notes describe what happens when a user switches languages.
+const ASR_SETUP_NOTICE={
+  de:'Die Spracherkennung für Deutsch ist in der Beta.',
+  es:'El reconocimiento de voz en español está en fase beta.',
+  zh:'中文语音识别目前处于测试阶段。',
+  ar:'ميزة التعرّف على الكلام بالعربية في مرحلة تجريبية.',
+  vi:'Tính năng nhận dạng giọng nói tiếng Việt đang trong giai đoạn thử nghiệm.',
+  tl:'Nasa beta pa ang pagkilala sa boses sa Tagalog.',
+  fr:'La reconnaissance vocale se télécharge automatiquement au premier démarrage et reste disponible sur cet appareil.',
+  ko:'한국어 음성 인식에 필요한 파일은 처음 시작할 때 다운로드되며 이 기기에 저장돼요.',
+  th:'การรู้จำเสียงพูดภาษาไทยอยู่ในช่วงทดลองใช้ เมื่อเริ่มครั้งแรก ระบบจะดาวน์โหลดไฟล์ประมาณ 350 MB และเก็บไว้ในอุปกรณ์นี้',
+  hi:'हिन्दी आवाज़ पहचान के लिए ज़रूरी फ़ाइलें पहली बार अपने आप डाउनलोड होंगी और इसी डिवाइस पर रहेंगी।'
 };
 export function installLanguageUI({document=globalThis.document,storage=globalThis.localStorage,
   languages=undefined,onChange=async()=>{},onExplanationsChange=()=>{},onRedetectSpeechLanguage=()=>{}}={}) {
@@ -62,7 +61,7 @@ export function installLanguageUI({document=globalThis.document,storage=globalTh
         ? action==='download'?'セマンティックモデルをダウンロードしています…':
           action==='initializing'?'セマンティックモデルを初期化しています…':'セマンティックモデルを準備しています…'
         : action==='download'?'音声認識モデルをダウンロードしています…':
-          action==='initializing'?'音声認識モデルを初期化しています…':'音声モデルを準備しています';
+          action==='initializing'?'音声認識モデルを初期化しています…':'音声認識を準備しています…';
       progressTitle.textContent=translate(headline,language);
       progressHint.textContent=translate('準備中でも言語を変更できます。',language);
       const measurable=known&&action==='download';
@@ -207,7 +206,7 @@ export function installLanguageUI({document=globalThis.document,storage=globalTh
       s.querySelector('option[value="auto"]').textContent=translate('自動（ブラウザ設定）',language)+' · '+LANGUAGE_NAMES[detected().language];
       syncChoiceButtons(s);
     });
-    note.textContent=ASR_PROVIDER_NOTICE[language]||translate(language==='en'?'英語表示で、さまざまな言語の音声を自動認識します。':'選択した言語で話しかけると、短い英語で返します。',language);
+    note.textContent=ASR_SETUP_NOTICE[language]||translate(language==='en'?'英語表示で、さまざまな言語の音声を自動認識します。':'選択した言語で話しかけると、短い英語で返します。',language);
     if(language==='th'){
       const license=document.createElement('a');
       license.href='./licenses/multilingual/PENGCHENG-NOTICE.html';
