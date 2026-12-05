@@ -4,6 +4,7 @@ class EmmaSpeexPcmCapture extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.engine = null;
+    this.stopped=false;
     try {
       this.engine = createSpeexCanceller(options.processorOptions.module, sampleRate);
       this.port.postMessage({type:'ready'});
@@ -11,14 +12,19 @@ class EmmaSpeexPcmCapture extends AudioWorkletProcessor {
       this.reportFailure(error);
     }
     this.port.onmessage = ({data}) => {
-      if (data?.type === 'stop') this.closeEngine();
+      if (data?.type === 'stop'&&!this.stopped) {
+        this.stopped=true;
+        this.closeEngine();
+        this.port.onmessage=null;
+        this.port.close?.();
+      }
     };
   }
 
   closeEngine() {
     const engine = this.engine;
     this.engine = null;
-    engine?.destroy();
+    try { engine?.destroy(); } catch {}
   }
 
   reportFailure(error) {
@@ -26,6 +32,7 @@ class EmmaSpeexPcmCapture extends AudioWorkletProcessor {
   }
 
   process(inputs) {
+    if(this.stopped)return false;
     const mic = inputs[0]?.[0];
     if (!mic) return true;
     const pcm = new Float32Array(mic.length);

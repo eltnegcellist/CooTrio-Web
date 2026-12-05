@@ -10,7 +10,7 @@ import {persistentMicrophoneEnabled, shouldReleaseMicrophoneForReply, compareHid
 import { MoonshineAsrClient } from './asr-client.js';
 import { TurnRevisions } from './turn-revisions.js';
 import { LiteResponseEngine, isMeaningfulUtterance } from './lite-response-engine.js';
-import { appHistoryState, resolveAppPopScreen, shouldUseBrowserBack } from './app-navigation.js';
+import { appHistoryState, resolveAppPopScreen, shouldUseBrowserBack, createSafePreferenceStore } from './app-navigation.js';
 import { replyDisplayHint, explainReplyContext, renderReplyTopic } from './reply-display-hint.js';
 import { inspectMoonshineCacheInventory, inspectMoonshineManifestCache } from './vendor/moonshine/asset-downloader.js';
 import { MultilingualClient } from './multilingual/client.js';
@@ -29,7 +29,9 @@ import {EmmaBgm, DEFAULT_BGM_VOLUME} from './emma-bgm.js?v=speex-bgm-r1';
 import {emmaBgmTracks} from './emma-bgm-tracks.js';
 
 import { createBlackScreenMode } from './black-screen-mode.js';
-const blackScreen = createBlackScreenMode({onExit:()=>stopEmma(),onReply:()=>forceReplyNow(),canReply:()=>running&&!preparingConversation&&!processing&&!speaking});
+const appLocal=createSafePreferenceStore(()=>window.localStorage,{historyFailClosed:true});
+const appSession=createSafePreferenceStore(()=>window.sessionStorage);
+const blackScreen = createBlackScreenMode({storage:appLocal,onExit:()=>stopEmma(),onReply:()=>forceReplyNow(),canReply:()=>running&&!preparingConversation&&!processing&&!speaking&&!playbackReservation});
 const $ = (id) => document.getElementById(id);
 const VISUAL_CUE_TRIAL = document.documentElement.dataset.visualCueTrial === 'true';
 const ui = {
@@ -62,7 +64,7 @@ const ui = {
 };
 
 const CURRENT_SETUP_REVISION = 'moonshine-streaming-qwen3-prerecorded-1202-v11';
-const WEB_BUILD = '20261109-public-v1.3.1';
+const WEB_BUILD = '20261109-public-v1.3.2';
 
 const STORAGE = {
   setupRevision:'emma_web_setup_revision',
@@ -90,41 +92,41 @@ const STORAGE = {
 // Migrate old public preferences once, then keep explicit developer overrides.
 const SETTINGS_DEFAULTS_KEY='emma_settings_defaults_20261027_r2';
 try {
-  if(localStorage.getItem(SETTINGS_DEFAULTS_KEY)!=='ready') {
-    localStorage.setItem(STORAGE.autoRespond,'true');
-    localStorage.setItem(STORAGE.endpointMode,'silero');
-    localStorage.setItem('emma_history_enabled','true');
-    localStorage.setItem(SETTINGS_DEFAULTS_KEY,'ready');
+  if(appLocal.getItem(SETTINGS_DEFAULTS_KEY)!=='ready') {
+    appLocal.setItem(STORAGE.autoRespond,'true');
+    appLocal.setItem(STORAGE.endpointMode,'silero');
+    appLocal.setItem('emma_history_enabled','true');
+    appLocal.setItem(SETTINGS_DEFAULTS_KEY,'ready');
   }
-  localStorage.setItem('emma_semantic_enabled','true');
-  localStorage.setItem('emma_semantic_mode','semantic');
+  appLocal.setItem('emma_semantic_enabled','true');
+  appLocal.setItem('emma_semantic_mode','semantic');
 } catch(error){console.warn('Could not migrate defaults',error);}
 // Older public Tiny choices are reset to Small exactly once. Future Tiny
 // selections made in hidden developer settings are preserved on reload.
 const SMALL_DEFAULT_KEY='emma_asr_small_standard_20261027_r1';
 try {
-  if(localStorage.getItem(SMALL_DEFAULT_KEY)!=='ready'){
-    localStorage.setItem(STORAGE.asrModel,'small');
-    localStorage.removeItem('emma_first_run_start_tiny');
-    localStorage.removeItem('emma_first_run_high_performance');
-    sessionStorage.removeItem(STORAGE.asrReload);
-    localStorage.setItem(SMALL_DEFAULT_KEY,'ready');
+  if(appLocal.getItem(SMALL_DEFAULT_KEY)!=='ready'){
+    appLocal.setItem(STORAGE.asrModel,'small');
+    appLocal.removeItem('emma_first_run_start_tiny');
+    appLocal.removeItem('emma_first_run_high_performance');
+    appSession.removeItem(STORAGE.asrReload);
+    appLocal.setItem(SMALL_DEFAULT_KEY,'ready');
   }
 }catch(error){console.warn('Could not migrate ASR model preference',error);}
 // The former public keep-awake toggle is now a developer preference.
 // Reset old OFF states once; later explicit developer changes remain sticky.
 const WAKE_DEFAULT_KEY='emma_keep_awake_default_20261027_r1';
 try {
-  if(localStorage.getItem(WAKE_DEFAULT_KEY)!=='ready'){
-    localStorage.setItem(STORAGE.keepAwake,'true');
-    localStorage.setItem(WAKE_DEFAULT_KEY,'ready');
+  if(appLocal.getItem(WAKE_DEFAULT_KEY)!=='ready'){
+    appLocal.setItem(STORAGE.keepAwake,'true');
+    appLocal.setItem(WAKE_DEFAULT_KEY,'ready');
   }
 }catch(error){console.warn('Could not migrate keep-awake default',error);}
 if (new URLSearchParams(location.search).has('debug')) document.body.classList.add('debug');
 
 function readStoredJson(key) {
   try {
-    const raw=localStorage.getItem(key);
+    const raw=appLocal.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -132,7 +134,7 @@ function readStoredJson(key) {
 }
 
 function writeStoredJson(key,value) {
-  try { localStorage.setItem(key,JSON.stringify(value)); } catch {}
+  try { appLocal.setItem(key,JSON.stringify(value)); } catch {}
 }
 
 const engine = new LiteResponseEngine({diversityState:readStoredJson(STORAGE.replyDiversity)});
@@ -157,6 +159,7 @@ let lastMicrophoneDiagnostics=null;
 let moonshineStage='idle';
 let asrInfoCache=null, ttsInfoCache=null, ttsWorkerSignature='';
 let running=false, workersReady=false, processing=false, speaking=false;
+let playbackReservation=null, asrSerial=Promise.resolve(), activeAsr=null;
 let persistentMicSession=false;
 let conversationBgmRequested=false;
 let conversationBgmMode='speex';
@@ -247,14 +250,14 @@ let visualCue={begin(){},end(){},nextUtteranceFinished(){},stop(){},preload(){}}
 function initVisualCues(){
   const enabled=$('visualCueEnabled');
   if(!enabled)return;
-  const settings=bindVisualCueSettings({enabled,storage:localStorage,configure:preferences=>visualCue.configure?.(preferences)});
+  const settings=bindVisualCueSettings({enabled,storage:appLocal,configure:preferences=>visualCue.configure?.(preferences)});
   import('./visual-cue-controller.js?v=20261020-english-illustrations-v2').then(({createVisualCueController})=>{
     visualCue=createVisualCueController();
     settings.apply();
   }).catch(error=>{enabled.checked=false;enabled.disabled=true;recordRuntimeDiagnosticEvent('visual-cue-unavailable',error);});
 }
-function audioCacheKey(text,recordingText){
-  return JSON.stringify([getTtsSignature(),text,recordingText]);
+function audioCacheKey(text,recordingText,historyReplay=false){
+  return JSON.stringify([getTtsSignature(),text,recordingText,historyReplay]);
 }
 
 
@@ -278,8 +281,8 @@ let multilingualStatus=()=>{};
 let multilingual,languageUI,whisperPerformanceControls;
 let specialistSemantic=null,specialistAsr=null;
 function whisperPerformanceSettings(){
-  return {threads:normalizeThreads(localStorage.getItem(WHISPER_THREAD_KEY)),
-    languageDetection:normalizeLanguageDetection(localStorage.getItem(WHISPER_LANGUAGE_MODE_KEY))};
+  return {threads:normalizeThreads(appLocal.getItem(WHISPER_THREAD_KEY)),
+    languageDetection:normalizeLanguageDetection(appLocal.getItem(WHISPER_LANGUAGE_MODE_KEY))};
 }
 const confirmAction=createConfirmation({translate:value=>languageUI.translate(value)});
 let currentReplyRoute=null;
@@ -334,7 +337,7 @@ multilingual=new MultilingualClient({...whisperPerformanceSettings(),onStatus:da
   }
 }});
 specialistSemantic=new MultilingualClient({...whisperPerformanceSettings(),semanticOnly:true});
-languageUI=installLanguageUI({onExplanationsChange:refreshReplyContext,onRedetectSpeechLanguage:()=>{
+languageUI=installLanguageUI({storage:appLocal,onExplanationsChange:refreshReplyContext,onRedetectSpeechLanguage:()=>{
   multilingual.resetSpeechLanguage();
   multilingualAsrDiagnostic.cachedLanguage=null;
   multilingualAsrDiagnostic.detectedLanguage=null;
@@ -358,11 +361,11 @@ languageUI=installLanguageUI({onExplanationsChange:refreshReplyContext,onRedetec
   await semanticPanel.setEnabled(true,{prepare:false,mode:'semantic'});
   if(epoch!==modelSelectionEpoch)return;
   if((next==='ja'||(typeof MOONSHINE_SPECIALIST_LANGUAGES!=='undefined'&&MOONSHINE_SPECIALIST_LANGUAGES.includes(next)))&&changedRoute){
-    const isolated=await ensureMoonshineIsolation({manualStartAfterReload:true});
+    const isolated=await ensureMoonshineIsolation({isCurrent:()=>epoch===modelSelectionEpoch,manualStartAfterReload:true});
     if(!isolated)return;
   }
   if(epoch!==modelSelectionEpoch)return;
-  if(localStorage.getItem(STORAGE.setupRevision)!==CURRENT_SETUP_REVISION){
+  if(appLocal.getItem(STORAGE.setupRevision)!==CURRENT_SETUP_REVISION){
     languageUI.setStatus('初回のみ必要なモデルを準備します',{phase:'ready'});return;
   }
   languageUI.setStatus('モデルを準備しています…',{phase:'loading'});
@@ -403,6 +406,7 @@ function initUi() {
     ui.webBuild.replaceChildren(document.createTextNode('Web build: '),build);
   }
   whisperPerformanceControls=installWhisperPerformanceControls({
+    storage:appLocal,
     onChange:async options=>{
       await stopEmma();
       const oldThreads=multilingual.threadPreference;
@@ -432,12 +436,12 @@ function initUi() {
   whisperPerformanceControls.apply(languageUI.language);
   refreshReplyContext();
   // Topic detection is always semantic, including saved opt-outs.
-  localStorage.setItem('emma_semantic_enabled','true');
-  semanticPanel=createSemanticController({engine,mode:'semantic',clientFactory:onStatus=>{
+  appLocal.setItem('emma_semantic_enabled','true');
+  semanticPanel=createSemanticController({engine,storage:appLocal,mode:'semantic',clientFactory:onStatus=>{
     multilingualStatus=onStatus;
     return new LanguageSemanticClient({language:()=>languageUI.language,multilingual,specialist:specialistSemantic,onStatus});
   },beforeChange:async()=>{if(running||preparingConversation||processing||speaking)await stopEmma();}});
-  installSemanticPanel({controller:semanticPanel});
+  installSemanticPanel({controller:semanticPanel,storage:appLocal});
   semanticPanel.subscribe(({requested,status})=>{
     // There is no semantic ON/OFF switch in normal or developer Settings.
     ui.semanticStatus.textContent=status.message;
@@ -448,11 +452,14 @@ function initUi() {
   sentenceCount.disabled=getTtsSignature()!==A3_RECORDING;
   enhanceChoiceSelect(sentenceCount);
   sentenceCount.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.conversationSentenceCount,sentenceCount.value);
+    appLocal.setItem(STORAGE.conversationSentenceCount,sentenceCount.value);
   });
   const historyCheckbox=$('historyEnabled');
-  historyCheckbox.checked=historyEnabled(localStorage);
-  historyCheckbox.addEventListener('change',()=>localStorage.setItem('emma_history_enabled',String(historyCheckbox.checked)));
+  historyCheckbox.checked=historyEnabled(appLocal);
+  historyCheckbox.addEventListener('change',()=>{
+    appLocal.setItem('emma_history_enabled',String(historyCheckbox.checked));
+    historyCheckbox.checked=historyEnabled(appLocal);
+  });
   featureScreens=installFeatureScreens({
     stop:stopEmma,
     prepare:initVoice,
@@ -463,21 +470,21 @@ function initUi() {
     confirmAction,
     describeError:error=>{console.error('Feature screen:',error);return describeError(error,languageUI.language);},
     playSentenceCount:()=>preferredSentenceCount(STORAGE.playSentenceCount),
-    setPlaySentenceCount:count=>localStorage.setItem(STORAGE.playSentenceCount,count===3?'3':'1'),
+    setPlaySentenceCount:count=>appLocal.setItem(STORAGE.playSentenceCount,count===3?'3':'1'),
     usePartialPlayback:()=>getTtsSignature()===A3_RECORDING,
     avatar:()=>{ const avatar=ui.avatar.cloneNode(true); avatar.removeAttribute('id'); avatar.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id')); return avatar; }
   });
-  const colors = normalizeColorSettings(localStorage.getItem(STORAGE.colorMode), localStorage.getItem(STORAGE.vivid));
+  const colors = normalizeColorSettings(appLocal.getItem(STORAGE.colorMode), appLocal.getItem(STORAGE.vivid));
   ui.colorMode.value = colors.mode;
   ui.vividPalette.value = colors.vivid;
-  ui.softPalette.value = normalizeSoftPalette(localStorage.getItem(STORAGE.soft));
-  ui.filledPalette.value = normalizeFilledPalette(localStorage.getItem(STORAGE.filled));
-  ui.keepAwake.checked = localStorage.getItem(STORAGE.keepAwake) !== 'false';
-  ui.keepMicrophone.checked = persistentMicrophoneEnabled(localStorage);
+  ui.softPalette.value = normalizeSoftPalette(appLocal.getItem(STORAGE.soft));
+  ui.filledPalette.value = normalizeFilledPalette(appLocal.getItem(STORAGE.filled));
+  ui.keepAwake.checked = appLocal.getItem(STORAGE.keepAwake) !== 'false';
+  ui.keepMicrophone.checked = persistentMicrophoneEnabled(appLocal);
   updateMicContinuityStatus();
-  ui.autoRespond.checked = localStorage.getItem(STORAGE.autoRespond) !== 'false';
-  if(ui.endpointMode)ui.endpointMode.value=localStorage.getItem(STORAGE.endpointMode)==='legacy'?'legacy':'silero';
-  if(ui.asrModel)ui.asrModel.value=localStorage.getItem(STORAGE.asrModel)==='tiny'?'tiny':'small';
+  ui.autoRespond.checked = appLocal.getItem(STORAGE.autoRespond) !== 'false';
+  if(ui.endpointMode)ui.endpointMode.value=appLocal.getItem(STORAGE.endpointMode)==='legacy'?'legacy':'silero';
+  if(ui.asrModel)ui.asrModel.value=appLocal.getItem(STORAGE.asrModel)==='tiny'?'tiny':'small';
   for(const id of ['colorMode','softPalette','vividPalette','filledPalette','asrModel','endpointMode']) enhanceChoiceSelect($(id));
   updateAsrModelStatus();
   bindEvents();
@@ -499,29 +506,29 @@ function initUi() {
     return;
   }
 
-  const reloadedAsr=sessionStorage.getItem(STORAGE.asrReload);
-  const needsMicGestureAfterIsolation=sessionStorage.getItem('emma_coi_manual_start')==='1';
-  if (localStorage.getItem(STORAGE.setupRevision) === CURRENT_SETUP_REVISION) {
+  const reloadedAsr=appSession.getItem(STORAGE.asrReload);
+  const needsMicGestureAfterIsolation=appSession.getItem('emma_coi_manual_start')==='1';
+  if (appLocal.getItem(STORAGE.setupRevision) === CURRENT_SETUP_REVISION) {
     if(reloadedAsr){
-      sessionStorage.removeItem(STORAGE.asrReload);
+      appSession.removeItem(STORAGE.asrReload);
       showScreen('home',{autoStart:false});
       const label=reloadedAsr==='small' ? 'Small' : 'Tiny';
       setState('idle',`音声認識を${label}に変更しました`,'「呼びかけを始める」を押して呼びかけを再開してください。');
       if(ui.asrModelStatus) ui.asrModelStatus.textContent=`現在：${label}。再読み込みして安全に切り替えました。`;
-      if(localStorage.getItem(STORAGE.tutorialDone)!=='true') queueMicrotask(()=>startTutorial());
+      if(appLocal.getItem(STORAGE.tutorialDone)!=='true') queueMicrotask(()=>startTutorial());
     } else if(needsMicGestureAfterIsolation) {
-      sessionStorage.removeItem('emma_coi_manual_start');
+      appSession.removeItem('emma_coi_manual_start');
       showScreen('home',{autoStart:false});
       setState('idle','マイクの準備ができました','「呼びかけを始める」を押すと、マイクの許可を確認して呼びかけを始めます。');
       // The isolation reload is expected on some Android browsers. Resume at
       // the real start-button exercise rather than silently losing the coach.
-      if(localStorage.getItem(STORAGE.tutorialDone)!=='true') {
+      if(appLocal.getItem(STORAGE.tutorialDone)!=='true') {
         tutorialStep=1;
         tutorialIntroPlayed=true;
         tutorialUserSpoke=false;
         renderTutorial();
       }
-    } else if(localStorage.getItem(STORAGE.tutorialDone)==='true') {
+    } else if(appLocal.getItem(STORAGE.tutorialDone)==='true') {
       showScreen('home');
     } else {
       showScreen('home',{autoStart:false});
@@ -554,10 +561,10 @@ function bindEvents() {
   });
   ui.stopButton.addEventListener('click', stopEmma);
   $('conversationBgmEnabled')?.addEventListener('change',event=>{
-    try {localStorage.setItem(STORAGE.conversationBgm,String(event.currentTarget.checked));} catch {}
+    try {appLocal.setItem(STORAGE.conversationBgm,String(event.currentTarget.checked));} catch {}
   });
   $('conversationBgmMode')?.addEventListener('change',event=>{
-    try {localStorage.setItem(STORAGE.conversationBgmMode,event.currentTarget.value);} catch {}
+    try {appLocal.setItem(STORAGE.conversationBgmMode,event.currentTarget.value);} catch {}
   });
   bindVolumeControl('conversationBgmVolume',STORAGE.conversationBgmVolume,DEFAULT_BGM_VOLUME,volume=>{
     conversationBgm.setVolume(volume);
@@ -591,9 +598,13 @@ function bindEvents() {
     if (running || preparingConversation || speaking || processing) await stopEmma();
     openSubpage('settings');
   });
-  window.addEventListener('popstate',(event)=>{
+  let popGeneration=0;
+  window.addEventListener('popstate',async(event)=>{
+    const token=++popGeneration;
     const target=resolveAppPopScreen(currentScreen,currentScreen==='why'?whyOriginScreen:previousScreen,event.state);
-    if(target) showScreen(target,{autoStart:false});
+    if(!target)return;
+    if(target!=='home'&&(running||preparingConversation||processing||speaking||playbackReservation))await stopEmma();
+    if(token===popGeneration)showScreen(target,{autoStart:false});
   });
 
   ui.noticeCloseButton.addEventListener('click',closeNotice);
@@ -605,32 +616,32 @@ function bindEvents() {
   });
 
   ui.colorMode.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.colorMode,ui.colorMode.value);
+    appLocal.setItem(STORAGE.colorMode,ui.colorMode.value);
     applyAppearance();
     updateAppearanceSettings();
   });
   ui.softPalette.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.soft,ui.softPalette.value);
+    appLocal.setItem(STORAGE.soft,ui.softPalette.value);
     applyAppearance();
   });
   ui.filledPalette.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.filled,ui.filledPalette.value);
+    appLocal.setItem(STORAGE.filled,ui.filledPalette.value);
     applyAppearance();
   });
   ui.vividPalette.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.vivid,ui.vividPalette.value);
+    appLocal.setItem(STORAGE.vivid,ui.vividPalette.value);
     applyAppearance();
   });
 
   ui.keepAwake.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.keepAwake,String(ui.keepAwake.checked));
+    appLocal.setItem(STORAGE.keepAwake,String(ui.keepAwake.checked));
     if (!ui.keepAwake.checked) {
       wakeLock?.release?.().catch(()=>{});
       wakeLock=null;
     } else if (running) requestWakeLock();
   });
   ui.keepMicrophone.addEventListener('change',()=>{
-    localStorage.setItem('emma_web_persistent_microphone_experiment_v1',String(ui.keepMicrophone.checked));
+    appLocal.setItem('emma_web_persistent_microphone_experiment_v1',String(ui.keepMicrophone.checked));
     // Apply to the next reply, even if the conversation was already started.
     // Do not tear down the microphone or attempt another getUserMedia on toggle.
     if(running && mic)persistentMicSession=canPlayConversationBgm()||ui.keepMicrophone.checked;
@@ -639,11 +650,11 @@ function bindEvents() {
 
   ui.asrModel?.addEventListener('change',()=>{
     const next=ui.asrModel.value==='small' ? 'small' : 'tiny';
-    const current=localStorage.getItem(STORAGE.asrModel)==='tiny' ? 'tiny' : 'small';
+    const current=appLocal.getItem(STORAGE.asrModel)==='tiny' ? 'tiny' : 'small';
     if(next===current) return;
 
-    localStorage.setItem(STORAGE.asrModel,next);
-    sessionStorage.setItem(STORAGE.asrReload,next);
+    appLocal.setItem(STORAGE.asrModel,next);
+    appSession.setItem(STORAGE.asrReload,next);
 
     if(ui.asrModelStatus) {
       const label=next==='small' ? 'Small' : 'Tiny';
@@ -659,11 +670,11 @@ function bindEvents() {
   ui.endpointMode?.addEventListener('change',async()=>{
     await stopEmma();
     const mode=ui.endpointMode.value==='legacy'?'legacy':'silero';
-    localStorage.setItem(STORAGE.endpointMode,mode);
+    appLocal.setItem(STORAGE.endpointMode,mode);
     setState('idle','話し終わりの判定を変更しました','「呼びかけを始める」を押して再開してください。');
   });
   ui.autoRespond.addEventListener('change',()=>{
-    localStorage.setItem(STORAGE.autoRespond,String(ui.autoRespond.checked));
+    appLocal.setItem(STORAGE.autoRespond,String(ui.autoRespond.checked));
     if (!ui.autoRespond.checked){restoreUnspokenTurn();turnRevisions.reset();}
     if (ui.autoRespond.checked && pendingUtterance && !processing && !speaking) respondToPendingUtterance();
   });
@@ -798,7 +809,7 @@ function requestForegroundMicrophoneCheck() {
 
 async function checkForegroundMicrophone() {
   if(!foregroundMicCheckPending||foregroundMicCheckPromise||!running||
-     preparingConversation||processing||speaking||document.visibilityState!=='visible')return;
+     preparingConversation||processing||speaking||playbackReservation||document.visibilityState!=='visible')return;
   foregroundMicCheckPending=false;
   const epoch=conversationEpoch;
   const current=()=>running&&epoch===conversationEpoch&&document.visibilityState==='visible';
@@ -814,12 +825,12 @@ async function checkForegroundMicrophone() {
         await delay(1200);
         if(!current())return;
         if(mic!==previous){foregroundMicCheckPending=true;return;}
-        if(preparingConversation||processing||speaking){foregroundMicCheckPending=true;return;}
+        if(preparingConversation||processing||speaking||playbackReservation){foregroundMicCheckPending=true;return;}
         problem=foregroundCaptureProblem(before,previous.getDiagnostics(),vadBefore,previous.getVADDiagnostics());
       }
     }
     if(!problem)return;
-    if(preparingConversation||processing||speaking){foregroundMicCheckPending=true;return;}
+    if(preparingConversation||processing||speaking||playbackReservation){foregroundMicCheckPending=true;return;}
     recordRuntimeDiagnosticEvent('foreground-microphone-'+problem,Error(problem));
     setState('thinking','マイクを起動しています','バックグラウンドから戻った後の音声入力を確認しています。');
     // Rebuild the entire capture graph, not only the getUserMedia track:
@@ -838,6 +849,7 @@ async function checkForegroundMicrophone() {
     const before=replacement.getDiagnostics(),vadBefore=replacement.getVADDiagnostics();
     await delay(1200);
     if(!current()||mic!==replacement)return;
+    if(preparingConversation||processing||speaking||playbackReservation){foregroundMicCheckPending=true;return;}
     const remaining=foregroundCaptureProblem(before,replacement.getDiagnostics(),
       vadBefore,replacement.getVADDiagnostics());
     if(remaining)throw Error('Microphone restart did not recover capture: '+remaining);
@@ -848,11 +860,12 @@ async function checkForegroundMicrophone() {
     if(!current())return;
     recordRuntimeDiagnosticEvent('foreground-microphone-recovery-failed',error);
     // Do not leave the Stop button and "listening" UI on a dead mic.
+    const stopEpoch=conversationEpoch+1;
     await stopEmma();
-    setState('error','マイクの再開に失敗しました','「呼びかけを始める」を押して再開してください。');
+    if(conversationEpoch===stopEpoch)setState('error','マイクの再開に失敗しました','「呼びかけを始める」を押して再開してください。');
   }).finally(()=>{
     foregroundMicCheckPromise=null;
-    if(foregroundMicCheckPending&&running&&document.visibilityState==='visible')
+    if(foregroundMicCheckPending&&running&&document.visibilityState==='visible'&&!playbackReservation)
       void checkForegroundMicrophone();
   });
   return foregroundMicCheckPromise;
@@ -870,13 +883,15 @@ function showScreen(name,{autoStart=true}={}) {
     autoStart && !VISUAL_CUE_TRIAL &&
     tutorialStep===null &&
     name==='home' &&
-    localStorage.getItem(STORAGE.setupRevision)===CURRENT_SETUP_REVISION &&
-    localStorage.getItem(STORAGE.tutorialDone)==='true'
+    appLocal.getItem(STORAGE.setupRevision)===CURRENT_SETUP_REVISION &&
+    appLocal.getItem(STORAGE.tutorialDone)==='true'
   ) {
+    const epoch=conversationEpoch;
     queueMicrotask(async()=>{
-      if(running || processing || speaking || ui.mainButton.disabled) return;
+      if(currentScreen!=='home'||epoch!==conversationEpoch||running || processing || speaking || ui.mainButton.disabled) return;
       const permission=await getMicrophonePermissionState();
-      const sessionGranted=sessionStorage.getItem('emma_mic_session_granted')==='1';
+      if(currentScreen!=='home'||epoch!==conversationEpoch||tutorialStep!==null)return;
+      const sessionGranted=appSession.getItem('emma_mic_session_granted')==='1';
       if(!sessionGranted && permission!=='granted') {
         setState('idle','呼びかけを始められます','「呼びかけを始める」を押すと、マイクを確認して呼びかけを始めます。');
         return;
@@ -1079,7 +1094,7 @@ function renderModelCacheHistoryStatus() {
 
 function renderModelCacheStatus() {
   if(!ui.modelCacheStatus) return;
-  const selected=localStorage.getItem(STORAGE.asrModel)==='tiny' ? 'Tiny' : 'Small';
+  const selected=appLocal.getItem(STORAGE.asrModel)==='tiny' ? 'Tiny' : 'Small';
   const state=modelCacheState;
   if(state.status==='complete' && state.label===selected) {
     ui.modelCacheStatus.textContent=`Moonshine ${selected}: 保存済み ${formatModelMb(state.expectedBytes)}（${state.presentFiles}/${state.expectedFiles}ファイル）`;
@@ -1190,7 +1205,9 @@ async function clearObsoleteModelCaches() {
 async function prepareFirstRun() {
   if(languageUI.needsChoice)return;
   languageUI.confirm();
-  const epoch=conversationEpoch;
+  if(ui.prepareEmmaButton.disabled)return;
+  const epoch=conversationEpoch,selectionEpoch=modelSelectionEpoch;
+  const current=()=>epoch===conversationEpoch&&selectionEpoch===modelSelectionEpoch;
   ui.prepareEmmaButton.disabled=true;
   showOnboardingProgress(true,0,'マイクの使用許可を確認しています…');
   try {
@@ -1198,21 +1215,23 @@ async function prepareFirstRun() {
     // active. Model preparation can take a long time, after which mobile
     // browsers may no longer show the permission prompt automatically.
     await requestMicrophonePermission();
+    if(!current())return;
     // First run always selects Small; Tiny is a developer-only option.
-    localStorage.setItem(STORAGE.asrModel,'small');
+    appLocal.setItem(STORAGE.asrModel,'small');
     if(ui.asrModel)ui.asrModel.value='small';
     await semanticPanel.setEnabled(true,{prepare:false,mode:'semantic'});
     updateAsrModelStatus();
-    if(!(await ensureMoonshineIsolation({isCurrent:()=>epoch===conversationEpoch})) || epoch!==conversationEpoch) return;
+    if(!(await ensureMoonshineIsolation({isCurrent:current})) || !current()) return;
     await ensurePersistentModelStorage({request:true});
     await clearObsoleteModelCaches();
+    if(!current())return;
     await initWorkers();
     await ensurePersistentModelStorage({request:true});
-    if(epoch!==conversationEpoch)return;
-    await prepareSemanticForConversation();
-    if(epoch!==conversationEpoch)return;
+    if(!current())return;
+    await prepareSemanticForConversation({selectionEpoch});
+    if(!current())return;
     // Playback AudioContext is resumed after microphone capture starts.
-    localStorage.setItem(STORAGE.setupRevision,CURRENT_SETUP_REVISION);
+    appLocal.setItem(STORAGE.setupRevision,CURRENT_SETUP_REVISION);
     showOnboardingProgress(false);
     showProgress(false);
     setBusy(false);
@@ -1220,20 +1239,23 @@ async function prepareFirstRun() {
     setState('idle','準備できました','使い方を3ステップで確認しましょう。');
     startTutorial();
   } catch(error) {
-    if(epoch!==conversationEpoch)return;
+    if(!current())return;
     console.error(error);
     showOnboardingProgress(true,0,friendlyError(error));
+  }finally{
     ui.prepareEmmaButton.disabled=false;
   }
 }
 
 async function startEmma({ auto = false } = {}) {
   if(languageUI.needsChoice){showScreen('onboarding');return;}
-  if(auto && !localStorage.getItem(LANGUAGE_KEY))return;
+  if(auto && !appLocal.getItem(LANGUAGE_KEY))return;
   languageUI.confirm();
   if(running || preparingConversation || processing || speaking || featureScreens?.isOpen() || ui.mainButton.disabled) return;
+  stopBgmPreview();
   const epoch=++conversationEpoch;
-  blackScreen.prepare({fullscreen:!auto});
+  if(tutorialStep===null)blackScreen.prepare({fullscreen:!auto});
+  else blackScreen.close();
   foregroundMicCheckPending=false;
   multilingual?.resetSpeechLanguage();
   multilingualAsrDiagnostic.cachedLanguage=null;
@@ -1253,7 +1275,7 @@ async function startEmma({ auto = false } = {}) {
     conversationBgmSong=selectedConversationBgmSong();
     conversationBgmUnavailable=false;
     refreshConversationBgmStatus();
-    persistentMicSession=persistentMicrophoneEnabled(localStorage);
+    persistentMicSession=persistentMicrophoneEnabled(appLocal);
     lastReplyMicMode='unmeasured';
     micRestartAttempts=0;
     micRestartFailures=0;
@@ -1271,8 +1293,8 @@ async function startEmma({ auto = false } = {}) {
     setState('thinking','マイクを起動しています','必要なら表示される許可画面でマイクを許可してください。');
     showProgress(true,0,'マイクを開始しています…');
     await startMoonshineCapture();
-    sessionStorage.setItem('emma_mic_session_granted','1');
-    if(epoch!==conversationEpoch){await mic?.stop();mic=null;return;}
+    if(epoch!==conversationEpoch)return; // startMoonshineCapture owns its local capture cleanup.
+    appSession.setItem('emma_mic_session_granted','1');
 
     // Only after real capture is active do we prepare the local ASR/TTS models.
     // This prevents model startup from blocking the microphone permission UI.
@@ -1312,7 +1334,12 @@ async function startEmma({ auto = false } = {}) {
     startConversationBgm();
     if(ui.keepAwake.checked || blackScreen.requested) await requestWakeLock();
     if(epoch!==conversationEpoch)return;
-    blackScreen.show();
+    if(tutorialStep===null)blackScreen.show();
+    else blackScreen.close();
+    if(foregroundMicCheckPending){
+      await checkForegroundMicrophone();
+      if(epoch!==conversationEpoch||!running||processing||speaking||playbackReservation)return;
+    }
     setState('listening',`${getAiName()}が聞いています`,
       languageUI.language==='ja'?'いつもどおり日本語で赤ちゃんへ話しかけてください。必要なら「今すぐAIが返事する」で区切れます。':
         '選択した言語で赤ちゃんに話しかけてください。');
@@ -1329,12 +1356,14 @@ async function startEmma({ auto = false } = {}) {
     ui.stopButton.classList.add("hidden");
     ui.manualReplyButton.classList.add("hidden");
     ui.mainButton.classList.remove("hidden");
-    await mic?.stop().catch(()=>{});
-    mic=null;
+    const failedMic=mic;
+    if(mic===failedMic)mic=null;
+    await failedMic?.stop().catch(()=>{});
+    if(epoch!==conversationEpoch)return;
     setBusy(false);
     showProgress(false);
     if(auto) {
-      setState('idle','自動開始できませんでした',friendlyError(error));
+      setState('idle','自動開始できませんでした',friendlyError(error),{notice:true});
     } else {
       setState('error','開始できませんでした',friendlyError(error));
     }
@@ -1403,7 +1432,10 @@ async function stopEmma() {
   foregroundMicCheckPending=false;
   finishHiddenCaptureObservation('session-stopped');
   visualCue.stop();
-  conversationEpoch++;
+  const stoppingEpoch=++conversationEpoch;
+  playbackReservation=null;
+  asrSerial=Promise.resolve();
+  if(activeAsr){invalidateAsr(activeAsr);activeAsr=null;}
   const hadMultilingualWork=languageUI?.language!=='ja'&&multilingual?.pending?.size>0;
   multilingual?.resetSpeechLanguage();
   multilingualAsrDiagnostic.cachedLanguage=null;
@@ -1431,11 +1463,13 @@ async function stopEmma() {
     activeAudioSource=null;
   }
   const finalMicrophone=mic;
-  lastMicrophoneDiagnostics=finalMicrophone?.getDiagnostics?.()||lastMicrophoneDiagnostics;
-  await finalMicrophone?.stop().catch(()=>{});
-  if(mic===finalMicrophone)mic=null;
-  wakeLock?.release?.().catch(()=>{});
+  mic=null;
+  const finalLock=wakeLock;
   wakeLock=null;
+  lastMicrophoneDiagnostics=finalMicrophone?.getDiagnostics?.()||lastMicrophoneDiagnostics;
+  finalLock?.release?.().catch(()=>{});
+  await finalMicrophone?.stop().catch(()=>{});
+  if(stoppingEpoch!==conversationEpoch)return;
   ui.manualReplyButton.classList.add('hidden');
   ui.stopButton.classList.add('hidden');
   ui.mainButton.classList.remove('hidden');
@@ -1445,7 +1479,7 @@ async function stopEmma() {
 }
 
 function handleCapturedUtterance(audio) {
-  if(!running||preparingConversation||speaking)return;
+  if(!running||preparingConversation||speaking||playbackReservation)return;
   // Keep the previous English illustration through listening, including the parent's speech.
   // Clear it only when VAD has captured the end of that next utterance.
   visualCue.nextUtteranceFinished();
@@ -1475,13 +1509,12 @@ function handleCapturedUtterance(audio) {
 }
 
 function handleSpeechStartDuringPreparation(){
-  if(!running||preparingConversation||speaking||tutorialStep===2||!ui.autoRespond.checked)return;
+  if(!running||preparingConversation||speaking||playbackReservation||tutorialStep===2||!ui.autoRespond.checked)return;
   if(!turnRevisions.speechStart())return;
   // The old ASR/Semantic/TTS can finish naturally. Revision checks discard it.
   restoreUnspokenTurn();
   processing=false;
   setBusy(false);
-  ui.emmaBubble.classList.add('hidden');
   setState('endpoint','続きも聞いています…','返答の準備を中断し、続きのことばを聞いています。');
 }
 
@@ -1519,15 +1552,21 @@ async function respondGenericallyToManualRequest() {
 }
 
 async function forceReplyNow() {
-  if(!running||processing||speaking)return;
+  if(!running||preparingConversation||processing||speaking||playbackReservation)return;
   if(respondToPendingUtterance({manual:true})) return;
 
-  const audio=mic?.forceUtterance?.();
+  let audio=mic?.forceUtterance?.();
+  if(turnRevisions.hasAudio){
+    // A manual cutoff commits the retained PCM, not just the last fragment.
+    audio=audio?turnRevisions.append(audio).audio:turnRevisions.resumeDiscardedContinuation({force:true})?.audio;
+    restoreUnspokenTurn();turnRevisions.reset();
+  }
   if(!audio){
     await respondGenericallyToManualRequest();
     return;
   }
   pendingUtterance=null;
+  if(tutorialStep===2)tutorialUserSpoke=true;
   setState('understood','ここまで聞きました',`${getAiName()}が返事を考えます。`);
   transcribeUtterance(audio,{manual:true});
 }
@@ -1535,14 +1574,16 @@ async function forceReplyNow() {
 async function startMoonshineCapture() {
   if(mic) return;
   const epoch=conversationEpoch;
-  const useSpeex=conversationBgmRequested&&conversationBgmMode==='speex';
-  const filterBgm=conversationBgmRequested&&conversationBgmMode!=='native';
+  const useBgm=conversationBgmRequested&&!conversationBgmUnavailable;
+  const useSpeex=useBgm&&conversationBgmMode==='speex';
+  const filterBgm=useBgm&&conversationBgmMode!=='native';
   const capture=new EmmaMicrophone({
-    echoCancellation:conversationBgmRequested&&conversationBgmMode==='native',
+    echoCancellation:useBgm&&conversationBgmMode==='native',
     bgmContext:filterBgm?ensureAudioContextCreated():null,
-    aec3:conversationBgmRequested&&conversationBgmMode==='aec3',
+    aec3:useBgm&&conversationBgmMode==='aec3',
     speex:useSpeex,
     onAec3Failure:()=>{
+      if(epoch!==conversationEpoch || mic!==capture)return;
       conversationBgmUnavailable=true;
       conversationBgm.stop();
       refreshConversationBgmStatus('AEC3が動作しなかったため、音楽を止めて通常の聞き取りを続けています。');
@@ -1556,12 +1597,16 @@ async function startMoonshineCapture() {
     onSpeechActivity:useSpeex?active=>{
       if(epoch===conversationEpoch && mic===capture && capture.speexReady) conversationBgm.setDucked(active);
     }:null,
-    endpointMode:localStorage.getItem(STORAGE.endpointMode)==='legacy'?'legacy':'silero',
+    endpointMode:appLocal.getItem(STORAGE.endpointMode)==='legacy'?'legacy':'silero',
     onWarning:message=>{if(epoch===conversationEpoch)showNotice('従来方式で会話します',message);},
     onError:async error=>{if(epoch===conversationEpoch){await stopEmma();setState('error','音声の判定が中断しました',error.message);}},
-    onState:(state)=>{
-      if(epoch!==conversationEpoch || !running || preparingConversation || !workersReady || speaking || (processing && !ui.autoRespond.checked))return;
+    onState:(state,details)=>{
+      if(epoch!==conversationEpoch || !running || preparingConversation || !workersReady || speaking || playbackReservation || (processing && !ui.autoRespond.checked))return;
       if(state==='endpoint') {handleSpeechStartDuringPreparation();if(!turnRevisions.continuing)setState('endpoint','聞いています…','話し終わるまで、そのまま話してください。');}
+      else if(details?.discardedContinuation&&turnRevisions.continuing){
+        const resumed=turnRevisions.resumeDiscardedContinuation();
+        if(resumed){transcribeUtterance(resumed.audio,{revision:resumed.version});return;}
+      }
       else setState('listening',`${getAiName()}が聞いています`,
         languageUI.language==='ja'?'いつもどおり日本語で赤ちゃんへ話しかけてください。':
           '選択した言語で赤ちゃんに話しかけてください。');
@@ -1576,7 +1621,7 @@ async function startMoonshineCapture() {
       else if(event==='vad-worker')hiddenCaptureProbe.recordWorker(details);
       else hiddenCaptureProbe.event(event);
     },
-    shouldIgnore:()=>epoch!==conversationEpoch||preparingConversation||!workersReady||speaking||(processing&&!ui.autoRespond.checked)
+    shouldIgnore:()=>epoch!==conversationEpoch||preparingConversation||!workersReady||speaking||Boolean(playbackReservation)||(processing&&!ui.autoRespond.checked)
   });
   mic=capture;
   try {
@@ -1664,6 +1709,27 @@ async function initWorkers() {
 }
 
 let voiceInitialization;
+// A dead Worker must settle its own pending requests, not the next voice
+// generation or already-prepared audio. A later reply can initialize again.
+function failVoiceWorker(worker,error,readyReject){
+  if(worker!==ttsWorker)return;
+  ttsWorker=null;
+  ttsInfoCache=null;
+  worker.onmessage=null;worker.onerror=null;worker.onmessageerror=null;
+  try{worker.terminate();}catch{}
+  readyReject?.(error);
+  let stoppedPlayback=false;
+  for(const [id,q] of audioQueues){
+    if(q.worker!==worker||q.generationDone)continue;
+    audioQueues.delete(id);
+    q.generationReject?.(error);q.reject?.(error);
+    stoppedPlayback ||= q.playing;
+  }
+  if(stoppedPlayback){
+    try{activeAudioSource?.stop();}catch{}
+    while(audioUnlockWaiters.length)audioUnlockWaiters.shift()?.();
+  }
+}
 async function initVoice() {
   if (voiceInitialization) {
     try { await voiceInitialization; }
@@ -1676,32 +1742,37 @@ async function initVoice() {
   voiceInitialization=(async()=>{
     const signature=getTtsSignature();
   if(!(ttsWorker && ttsInfoCache && ttsWorkerSignature===signature)){
-    ttsWorker?.terminate();
+    if(ttsWorker)failVoiceWorker(ttsWorker,Error('音声の準備を切り替えました。'));
     preparedAudio.clear();
     ttsInfoCache=null;
     ttsWorkerSignature=signature;
-    ttsInfoCache=await new Promise((resolve,reject)=>{
-      ttsWorker=new Worker(new URL('./tts-worker.js?v=a3-v6',import.meta.url),{type:'module'});
-      ttsWorker.onmessage=(event)=>handleTtsMessage(event,resolve,reject);
-      ttsWorker.onerror=event=>{
+    const worker=ttsWorker=new Worker(new URL('./tts-worker.js?v=a3-v6',import.meta.url),{type:'module'});
+    const info=await new Promise((resolve,reject)=>{
+      const fail=event=>{
         console.error('Recorded audio worker failed:',event);
-        reject(new Error('音声の準備または再生に失敗しました。'));
+        failVoiceWorker(worker,Error('音声の準備または再生に失敗しました。'),reject);
       };
-      ttsWorker.postMessage({ type:'init', recording:signature });
-    });
+      worker.onmessage=event=>{if(worker===ttsWorker)handleTtsMessage(event,resolve,reject);};
+      worker.onerror=fail;
+      worker.onmessageerror=fail;
+      try{worker.postMessage({type:'init',recording:signature});}
+      catch(error){failVoiceWorker(worker,error,reject);}
+    }).catch(error=>{failVoiceWorker(worker,error);throw error;});
+    if(worker!==ttsWorker)throw Error('音声の準備が中断されました。');
+    ttsInfoCache=info;
   }
 
   })();
   try {
     await voiceInitialization;
     if (currentScreen === 'home' && tutorialStep === null &&
-        localStorage.getItem(STORAGE.tutorialDone) === 'true') requestVoicePrefetch();
+        appLocal.getItem(STORAGE.tutorialDone) === 'true') requestVoicePrefetch();
   } finally { voiceInitialization=null;showProgress(false); }
 }
 
 async function initMoonshine({selectionEpoch=modelSelectionEpoch}={}) {
   if(moonshineTranscriber && asrInfoCache?.kind==='moonshine')return asrInfoCache;
-  const selectedAsr=localStorage.getItem(STORAGE.asrModel)==='tiny'?'tiny':'small';
+  const selectedAsr=appLocal.getItem(STORAGE.asrModel)==='tiny'?'tiny':'small';
   const modelLabel=selectedAsr==='tiny'?'Tiny':'Small';
   const started=diagnosticNow();
   const diagnostics={
@@ -1885,13 +1956,44 @@ function handleTtsMessage(event,readyResolve,readyReject) {
   }
 }
 
+// Serialize actual ASR only. Stale PCM is discarded before it enters the
+// engine, leaving the latest merged parent utterance to be recognized.
+function invalidateAsr(adapter){
+  if(!adapter||moonshineTranscriber!==adapter)return;
+  moonshineTranscriber=null;asrInfoCache=null;
+  if(specialistAsr===adapter)specialistAsr=null;
+  try{Promise.resolve(adapter.close?.()).catch(()=>{});}catch{}
+}
+function queueAsr(audio,{epoch,revision,japanese}){
+  const operation=asrSerial.catch(()=>{}).then(async()=>{
+    if(!isLiveTurn(revision,epoch))return '';
+    if(!moonshineTranscriber)await initWorkers();
+    if(!isLiveTurn(revision,epoch))return '';
+    const adapter=moonshineTranscriber;
+    if(!adapter)throw Error('音声認識を準備できませんでした。');
+    activeAsr=adapter;
+    try{
+      return await withTimeout(adapter.transcribe(audio),japanese?120000:90000,
+        japanese?'音声認識が時間内に完了しませんでした。もう一度お試しください。':
+          '音声認識が時間内に完了しませんでした。通常のブラウザタブか短い発話で再試行してください。');
+    }catch(error){
+      // Do not substitute Whisper. Recreate the selected route on next turn.
+      if(epoch===conversationEpoch)invalidateAsr(adapter);
+      throw error;
+    }finally{if(epoch===conversationEpoch&&activeAsr===adapter)activeAsr=null;}
+  });
+  asrSerial=operation;
+  return operation;
+}
+
 async function transcribeUtterance(audio,{manual=false,revision=null}={}) {
   const epoch=conversationEpoch;
-  if(!isLiveTurn(revision,epoch)||preparingConversation||speaking||!moonshineTranscriber)return;
+  if(!isLiveTurn(revision,epoch)||preparingConversation||speaking||playbackReservation)return;
   processing=true;
   setBusy(true);
   const japanese=languageUI.language==='ja';
   const asrStart=diagnosticNow();
+  let phase='asr';
   recordHiddenPipelineEvent('asr-start');
   if(!japanese)multilingualAsrDiagnostic={stage:'transcribing',detectedLanguage:null,elapsedMs:null,error:null};
   setState('thinking','聞き取っています…',
@@ -1901,12 +2003,8 @@ async function transcribeUtterance(audio,{manual=false,revision=null}={}) {
   try{
     // A separate worker keeps the UI responsive; avoid an endless "Transcribing"
     // state on memory-constrained private browsing sessions.
-    const text=await withTimeout(
-      moonshineTranscriber.transcribe(audio),
-      japanese?120000:90000,
-      japanese?'音声認識が時間内に完了しませんでした。もう一度お試しください。':
-        '音声認識が時間内に完了しませんでした。通常のブラウザタブか短い発話で再試行してください。'
-    );
+    const text=await queueAsr(audio,{epoch,revision,japanese});
+    if(!isLiveTurn(revision,epoch))return;
     recordHiddenPipelineEvent('asr-complete');
     if(String(text||'').trim())recordHiddenPipelineEvent('asr-nonempty');
     if(!japanese){
@@ -1915,23 +2013,23 @@ async function transcribeUtterance(audio,{manual=false,revision=null}={}) {
     }
     if(!isLiveTurn(revision,epoch))return;
     if(!japanese)languageUI.setStatus('モデルの準備ができました');
+    phase='reply';
     await processTranscript(text,{manual,revision});
   }catch(error){
-    recordHiddenPipelineEvent('asr-error');
     if(!isLiveTurn(revision,epoch))return;
+    if(phase==='asr')recordHiddenPipelineEvent('asr-error');
     processing=false;
     setBusy(false);
     if(revision!==null){restoreUnspokenTurn();turnRevisions.reset();}
     console.error(error);
+    if(phase==='reply'){
+      if(avatarVisualState!=='error')setState('error','返事を作れませんでした',friendlyError(error));
+      return;
+    }
     if(!japanese){
       multilingualAsrDiagnostic.stage='error';
       multilingualAsrDiagnostic.elapsedMs=Math.round(diagnosticNow()-asrStart);
       multilingualAsrDiagnostic.error=String(error?.message||error);
-    }
-    if(languageUI.language!=='ja'&&/時間内に完了しませんでした/.test(String(error?.message))){
-      // Terminate stalled Whisper inference so a later attempt can initialize
-      // a fresh worker instead of sitting behind the failed queued request.
-      multilingual.cancel('ASR timeout; worker restarted for the next attempt');
     }
     if(!japanese)languageUI.setStatus('音声認識でエラーが発生しました');
     setState('error','音声認識でエラーが発生しました',friendlyError(error));
@@ -1960,7 +2058,7 @@ async function processTranscript(text,{manual=false,revision=null}={}) {
   if(!isLiveTurn(revision,epoch))return;
   if(!response){processing=false;setBusy(false);restoreUnspokenTurn();return;}
   const {text:english,recordingText}=conversationReply(response.english);
-  showConversation(clean,english,response.scene);
+  if(revision===null)showConversation(clean,english,response.scene);
   // A speculative TTS is still an active turn: keep manual reply disabled,
   // while allowing the microphone/VAD to detect a continuation.
   processing=revision!==null;
@@ -1989,13 +2087,17 @@ async function releaseMicrophoneForEmmaVoice() {
 
 async function restoreMicrophoneAfterEmmaVoice() {
   if(!running || mic) return;
+  const epoch=conversationEpoch;
   micRestartAttempts++;
   updateMicContinuityStatus();
   try {
     await startMoonshineCapture();
-    mic?.resetDetector?.();
-    await mic?.ensureActive?.();
+    if(epoch!==conversationEpoch||!running)return;
+    const restored=mic;
+    restored?.resetDetector?.();
+    await restored?.ensureActive?.();
   } catch(error) {
+    if(epoch!==conversationEpoch||!running)return;
     micRestartFailures++;
     lastMicRestartError=`${error?.name||'Error'} (visibility=${document.visibilityState})`;
     finishHiddenCaptureObservation('restart-failed');
@@ -2007,7 +2109,7 @@ async function restoreMicrophoneAfterEmmaVoice() {
 }
 
 function preferredSentenceCount(settingKey) {
-  return localStorage.getItem(settingKey)==='1' ? 1 : 3;
+  return appLocal.getItem(settingKey)==='1' ? 1 : 3;
 }
 
 function conversationReply(responseText) {
@@ -2019,18 +2121,23 @@ function conversationReply(responseText) {
 function speakConversationReply(text,recordingText,parentText,scene,options) {
   const entry=createHistoryEntry(sessionId,parentText,text,scene);
   if(recordingText!==text)entry.recordingText=recordingText;
+  if(['hot','cold'].includes(options?.temperatureDirection))entry.temperatureDirection=options.temperatureDirection;
   return speakResponse(text,{...options,entry,recordingText});
 }
 
-async function speakResponse(text,{entry=null,revision=null,temperatureDirection=null,recordingText=text}={}) {
-  visualCue.preload(text,{temperatureDirection});
+async function speakResponse(text,{entry=null,revision=null,temperatureDirection=null,recordingText=text,historyReplay=false}={}) {
   const epoch=conversationEpoch;
+  const speculative=revision!==null;
+  if(playbackReservation||speaking)return false;
+  const reservation={epoch};
+  if(!speculative){playbackReservation=reservation;setBusy(processing);}
+  try{
+  visualCue.preload(text,{recordingText,temperatureDirection});
   if (!ttsWorker || !ttsInfoCache || ttsWorkerSignature !== getTtsSignature()) await initVoice();
   if (epoch !== conversationEpoch) return;
-  const speculative=revision!==null;
   // Re-read the user's experiment choice at each reply, not just at session
   // startup; this also covers changing Settings while a conversation is active.
-  if(running && mic)persistentMicSession=canPlayConversationBgm()||persistentMicrophoneEnabled(localStorage);
+  if(running && mic)persistentMicSession=canPlayConversationBgm()||persistentMicrophoneEnabled(appLocal);
   const shouldReleaseMic=shouldReleaseMicrophoneForReply({running,hasMicrophone:Boolean(mic),persistent:persistentMicSession});
   if(running && mic)lastReplyMicMode=shouldReleaseMic?'restart':'persistent';
   updateMicContinuityStatus();
@@ -2050,20 +2157,20 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
     recordHiddenPipelineEvent('reply-start');
   }
   const requestId=++requestSeq;
-  const cacheKey=audioCacheKey(text,recordingText);
+  const cacheKey=audioCacheKey(text,recordingText,historyReplay);
   const ttsRequestStartedAt=diagnosticNow();
   audioQueues.set(requestId,{
     items:new Map(),next:0,total:0,playing:false,generationDone:false,
     resolve:null,reject:null,generationResolve:null,generationReject:null,
-    deferPlayback:speculative,revision,entry,started:false,text,cacheKey,generated:[],temperatureDirection,
+    deferPlayback:speculative,revision,entry,started:false,text,recordingText,cacheKey,generated:[],temperatureDirection,
     ttsRequestStartedAt,firstChunkRecorded:false,firstAudioRecorded:false
   });
   const queue=audioQueues.get(requestId);
   const done=new Promise((resolve,reject)=>{queue.resolve=resolve;queue.reject=reject;});
   const generationReady=new Promise((resolve,reject)=>{queue.generationResolve=resolve;queue.generationReject=reject;});
   // Avoid unhandled rejections for whichever completion promise is unused.
-  if(!speculative)generationReady.catch(()=>{});
-  if(speculative)done.catch(()=>{});
+  generationReady.catch(()=>{});
+  done.catch(()=>{});
   setState(speculative?'thinking':'speaking',speculative?'英語の声を準備しています':'AIが話しています',
     speculative?'続きのことばがあれば、そのまま話してください。':'赤ちゃんへ英語で話しかけています。');
   try{
@@ -2074,11 +2181,19 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
       queue.total=cached.blobs.length;queue.generationDone=true;
       queue.generationResolve?.();
       pumpAudio(requestId);
-    }else ttsWorker.postMessage({type:'speak',requestId,text:recordingText,nameHints:[],
-      excerptText:recordingText===text ? undefined : text});
+    }else {
+      const worker=ttsWorker;
+      if(!worker)throw Error('音声の準備が中断されました。');
+      queue.worker=worker;
+      try{worker.postMessage({type:'speak',requestId,text:recordingText,nameHints:[],
+        excerptText:recordingText===text ? undefined : text,historyReplay});}
+      catch(error){failVoiceWorker(worker,error);throw error;}
+    }
     if(speculative){
       await generationReady;
-      if(!valid())return;
+      if(!audioQueues.has(requestId))await done;
+      if(!valid()||playbackReservation||speaking)return;
+      playbackReservation=reservation;setBusy(processing);
       // The microphone stays live throughout ASR, Semantic and TTS preparation.
       if(shouldReleaseMic){
         await releaseMicrophoneForEmmaVoice();
@@ -2096,6 +2211,7 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
       startedPlayback=true;
       recordHiddenPipelineEvent('reply-start');
       queue.deferPlayback=false;
+      if(entry)showConversation(entry.japaneseText,text,entry.topic);
       setState('speaking','AIが話しています','赤ちゃんへ英語で話しかけています。');
       pumpAudio(requestId);
     }
@@ -2129,20 +2245,40 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
     if(micReleased && running && epoch===conversationEpoch){
       try{await restoreMicrophoneAfterEmmaVoice();}
       catch(error){
-        console.error('Microphone restore failed after Emma voice.',error);
-        await stopEmma();
-        setState('error','マイクの再開に失敗しました','「呼びかけを始める」を押して再開してください。');
+        if(epoch===conversationEpoch&&running){
+          console.error('Microphone restore failed after Emma voice.',error);
+          const stopEpoch=conversationEpoch+1;
+          await stopEmma();
+          if(conversationEpoch===stopEpoch)setState('error','マイクの再開に失敗しました','「呼びかけを始める」を押して再開してください。');
+        }
       }
     }
   }
-  if(foregroundMicCheckPending&&running&&epoch===conversationEpoch)
+  if(foregroundMicCheckPending&&running&&epoch===conversationEpoch){
+    // The foreground check intentionally refuses to run during playback.
+    // Release only this reply's reservation before awaiting capture recovery.
+    if(playbackReservation===reservation){
+      playbackReservation=null;
+      setBusy(processing);
+    }
     await checkForegroundMicrophone();
+    if(!valid())return;
+    // A new turn may have started while capture was being checked.
+    if(playbackReservation||speaking||processing||requestSeq!==requestId)
+      return startedPlayback && queue.next>0;
+  }
   if(!valid())return;
   if(running)setState('listening',`${getAiName()}が聞いています`,
     languageUI.language==='ja'?'いつもどおり日本語で赤ちゃんへ話しかけてください。':
       '選択した言語で赤ちゃんに話しかけてください。');
   else setState('idle','Emmaはおやすみ中','大きな「呼びかけを始める」から会話を再開できます。');
   return startedPlayback && queue.next>0;
+  }finally{
+    if(playbackReservation===reservation){
+      playbackReservation=null;
+      if(epoch===conversationEpoch){setBusy(processing);if(foregroundMicCheckPending)void checkForegroundMicrophone();}
+    }
+  }
 }
 
 function enqueueAudio(m) {
@@ -2186,13 +2322,13 @@ async function pumpAudio(requestId) {
 }
 
 function conversationBgmEnabled() {
-  try {return localStorage.getItem(STORAGE.conversationBgm)==='true';}
+  try {return appLocal.getItem(STORAGE.conversationBgm)==='true';}
   catch {return false;}
 }
 
 function preferredConversationBgmMode() {
   try {
-    const choice=localStorage.getItem(STORAGE.conversationBgmMode);
+    const choice=appLocal.getItem(STORAGE.conversationBgmMode);
     if(choice==='speex'||choice==='media'||choice==='native'||choice==='aec3')return choice;
   } catch {}
   return 'speex';
@@ -2207,7 +2343,7 @@ function selectedConversationBgmSong() {
 function saveConversationBgmSong() {
   const selecting=$('conversationBgmSongMode').value==='selected';
   $('conversationBgmSongChoice').classList.toggle('hidden',!selecting);
-  try {localStorage.setItem(STORAGE.conversationBgmSong,selecting?$('conversationBgmSong').value:'');} catch {}
+  try {appLocal.setItem(STORAGE.conversationBgmSong,selecting?$('conversationBgmSong').value:'');} catch {}
   stopBgmPreview();
 }
 
@@ -2232,7 +2368,7 @@ function bindVolumeControl(id,storageKey,defaultVolume,applyVolume) {
   let drag;
   slider.addEventListener('input',update);
   slider.addEventListener('change',()=>{
-    try {localStorage.setItem(storageKey,slider.value);} catch {}
+    try {appLocal.setItem(storageKey,slider.value);} catch {}
   });
   thumb.addEventListener('pointerdown',event=>{
     if(drag||!event.isPrimary||event.button!==0)return;
@@ -2260,7 +2396,7 @@ function bindVolumeControl(id,storageKey,defaultVolume,applyVolume) {
   };
   for(const type of ['pointerup','pointercancel','lostpointercapture'])thumb.addEventListener(type,finishDrag);
   let saved;
-  try {saved=localStorage.getItem(storageKey);} catch {}
+  try {saved=appLocal.getItem(storageKey);} catch {}
   const percent=saved==null?NaN:Number(saved);
   slider.value=String(clamp(Number.isFinite(percent)?percent:defaultVolume*100));
   update();
@@ -2272,7 +2408,7 @@ function updateConversationBgmSetting() {
   control.checked=conversationBgmEnabled();
   $('conversationBgmMode').value=preferredConversationBgmMode();
   let savedSong;
-  try {savedSong=localStorage.getItem(STORAGE.conversationBgmSong);} catch {}
+  try {savedSong=appLocal.getItem(STORAGE.conversationBgmSong);} catch {}
   const song=emmaBgmTracks.find(track=>track.file===savedSong);
   $('conversationBgmSongMode').value=song?'selected':'random';
   $('conversationBgmSong').value=(song??emmaBgmTracks[0]).file;
@@ -2284,6 +2420,7 @@ function updateConversationBgmSetting() {
 }
 
 function toggleBgmPreview() {
+  if(running||preparingConversation||speaking||processing||playbackReservation)return;
   if(bgmPreview.context){
     stopBgmPreview();
     return;
@@ -2372,8 +2509,7 @@ function markAudioUnlocked() {
 }
 
 function updateAudioUnlockUi() {
-  if(!ui.enableAudioButton) return;
-  ui.enableAudioButton.classList.toggle('hidden',audioUnlocked);
+  ui.enableAudioButton?.classList.toggle('hidden',audioUnlocked);
   if(running&&!preparingConversation&&canPlayConversationBgm()&&!audioUnlocked){
     refreshConversationBgmStatus('音楽を流すには、画面を一度タップしてください。');
   }
@@ -2410,7 +2546,7 @@ async function waitForPlaybackAudio() {
 
   audioUnlocked=false;
   updateAudioUnlockUi();
-  setState('speaking','AIの声を再開してください','画面を一度タップすると音声を再開します。');
+  setState('speaking','AIの声を再開してください','画面を一度タップすると音声を再開します。',{notice:true});
   const ready=new Promise(resolve=>audioUnlockWaiters.push(resolve));
   resumePlaybackAudio(ctx);
   await ready;
@@ -2457,13 +2593,13 @@ async function playBlob(blob,requestId) {
   const ended=new Promise(resolve=>source.onended=resolve);
   if(durationMs!==undefined)source.start(0,0,durationMs/1000);
   else source.start();
-  const cueToken=visualCue.begin(q?.text,{temperatureDirection:q?.temperatureDirection});
+  const cueToken=visualCue.begin(q?.text,{recordingText:q?.recordingText,temperatureDirection:q?.temperatureDirection});
   if(q && !q.firstAudioRecorded){
     q.firstAudioRecorded=true;
     lastTtsFirstAudioMillis=Math.round(diagnosticNow()-q.ttsRequestStartedAt);
     updateWebTimingDiagnostics();
   }
-  if(q && !q.started){q.started=true;if(q.entry && historyEnabled(localStorage))history.append(q.entry).catch(error=>{ console.warn('履歴を保存できませんでした',error);$('historyWarning').textContent='履歴を保存できませんでした。端末の空き容量やブラウザ設定を確認してください。'; });}
+  if(q && !q.started){q.started=true;if(q.entry && historyEnabled(appLocal))history.append(q.entry).catch(error=>{ console.warn('履歴を保存できませんでした',error);$('historyWarning').textContent='履歴を保存できませんでした。端末の空き容量やブラウザ設定を確認してください。'; });}
   animate();
   // Only the speaking mouth stops here. The visual cue stays until the next parent utterance ends.
   try{await ended;}finally{visualCue.end(cueToken);}
@@ -2583,10 +2719,15 @@ function renderTutorial(){
   scheduleTutorialSpotlightSync();
 }
 function requestVoicePrefetch() {
-  if (ttsWorker && ttsInfoCache) ttsWorker.postMessage({type:'prefetch'});
+  if (ttsWorker && ttsInfoCache) {
+    const worker=ttsWorker;
+    try{worker.postMessage({type:'prefetch'});}
+    catch(error){failVoiceWorker(worker,error);}
+  }
 }
 
 function startTutorial({replay=false}={}){
+  blackScreen.close();
   tutorialStep=0;
   tutorialIntroPlayed=false;
   tutorialUserSpoke=false;
@@ -2597,7 +2738,7 @@ function startTutorial({replay=false}={}){
     console.warn('背景音声の準備を後で再試行します', error));
 }
 function finishTutorial(){
-  localStorage.setItem(STORAGE.tutorialDone,'true');
+  appLocal.setItem(STORAGE.tutorialDone,'true');
   tutorialStep=null;
   tutorialIntroPlayed=false;
   tutorialUserSpoke=false;
@@ -2641,7 +2782,7 @@ function trimAudioSilence(buffer) {
   return trimmed;
 }
 
-function setState(state,title,detail) {
+function setState(state,title,detail,{notice=false}={}) {
   title=languageUI?.translate(title)??title;detail=languageUI?.translate(detail)??detail;
   avatarVisualState=state;
   const cueVisible=ui.avatar.classList.contains('has-visual-cue');
@@ -2657,9 +2798,7 @@ function setState(state,title,detail) {
   // Keep the status inside Emma's existing name-badge location.
   // Only surface secondary detail when the user needs to act (errors /
   // audio unlock), never duplicate the spoken English in a second row.
-  const needsNotice=state==='error' ||
-    (state==='speaking' && /再開|タップ/.test(title)) ||
-    (state==='idle' && /失敗|できません/.test(title));
+  const needsNotice=state==='error'||notice;
   ui.statusDetail.classList.toggle('hidden',!needsNotice);
   ui.statusTitle.className=`status-chip status-${state}`;
   if(tutorialStep!==null) scheduleTutorialSpotlightSync();
@@ -2667,7 +2806,7 @@ function setState(state,title,detail) {
 
 function setBusy(value) {
   ui.busySpinner.classList.toggle('hidden',!value);
-  if(ui.manualReplyButton) ui.manualReplyButton.disabled=Boolean(value)||!running;
+  if(ui.manualReplyButton) ui.manualReplyButton.disabled=Boolean(value)||!running||Boolean(playbackReservation);
 }
 
 function showProgress(show,value=0,text='',detail='') {
@@ -2726,12 +2865,12 @@ function friendlyError(error) {
 
 function tryRecoverHiddenMicrophone(probe) {
   if(!probe?.shouldAttemptRecovery() || !running || !persistentMicSession ||
-     !persistentMicrophoneEnabled(localStorage) || speaking || processing ||
+     !persistentMicrophoneEnabled(appLocal) || speaking || processing ||
      preparingConversation || !workersReady || document.visibilityState!=='hidden' || !mic)return;
   const activeMic=mic,epoch=conversationEpoch;
   probe.markRecovery('requesting');
   const canApply=()=>running && conversationEpoch===epoch && mic===activeMic &&
-    persistentMicSession && persistentMicrophoneEnabled(localStorage) &&
+    persistentMicSession && persistentMicrophoneEnabled(appLocal) &&
     document.visibilityState==='hidden' && !speaking && !processing && !preparingConversation;
   // Do not block Worklet message processing or repeatedly request permissions.
   Promise.resolve().then(()=>activeMic.reacquireInput({canApply})).then(result=>{
@@ -2771,7 +2910,7 @@ function finishHiddenCaptureObservation(reason) {
 function updateMicContinuityStatus() {
   if(!ui.microphoneContinuityStatus) return;
   const t=key=>languageUI?.translate?.(key)||key;
-  const enabled=persistentMicrophoneEnabled(localStorage);
+  const enabled=persistentMicrophoneEnabled(appLocal);
   const lastMode=lastReplyMicMode==='unmeasured'?'not-yet-tested':lastReplyMicMode;
   const summary=` [actualReplyMode=${lastMode}; micRestarts=${micRestartAttempts}; failures=${micRestartFailures}`+
     (micRestartFailures?`; lastError=${lastMicRestartError}`:'')+']';
@@ -2798,8 +2937,15 @@ function updateMicContinuityStatus() {
 }
 
 async function requestWakeLock() {
-  if(!('wakeLock' in navigator)||document.visibilityState!=='visible')return;
-  try{wakeLock=await navigator.wakeLock.request('screen');}catch{}
+  if(!('wakeLock' in navigator)||document.visibilityState!=='visible'||!running||wakeLock&&!wakeLock.released)return;
+  const epoch=conversationEpoch;
+  try{
+    const lock=await navigator.wakeLock.request('screen');
+    if(epoch!==conversationEpoch||!running||document.visibilityState!=='visible'||(wakeLock&&!wakeLock.released)){
+      await lock.release();return;
+    }
+    wakeLock=lock;
+  }catch{}
 }
 
 function getAiName() { return 'Emma'; }
@@ -2824,7 +2970,7 @@ function getTtsSignature() {
 
 function updateAsrModelStatus() {
   if(!ui.asrModelStatus) return;
-  const selected=localStorage.getItem(STORAGE.asrModel)==='tiny' ? 'Tiny' : 'Small';
+  const selected=appLocal.getItem(STORAGE.asrModel)==='tiny' ? 'Tiny' : 'Small';
   const state=modelCacheState;
   if(state.label===selected && state.status==='complete') {
     ui.asrModelStatus.textContent=`現在：${selected}。必要なモデルファイルはすべて保存済みです。`;
@@ -2860,7 +3006,7 @@ async function buildWebDiagnosticReport() {
   try {
     if(typeof navigator.storage?.persisted==='function') storagePersisted=await navigator.storage.persisted();
   } catch {}
-  const selectedAsr=localStorage.getItem(STORAGE.asrModel)==='tiny'?'Tiny':'Small';
+  const selectedAsr=appLocal.getItem(STORAGE.asrModel)==='tiny'?'Tiny':'Small';
   const capture=mic?.getDiagnostics?.()||lastMicrophoneDiagnostics||{};
   const lines=[
     'Mitsukotoba Web diagnostics',
@@ -2875,7 +3021,7 @@ async function buildWebDiagnosticReport() {
     `app.language=${languageUI.language}`,
     `app.languageMode=${languageUI.mode}`,
     `mic.active=${Boolean(mic)}`,
-    `mic.experimentSelected=${persistentMicrophoneEnabled(localStorage)}`,
+    `mic.experimentSelected=${persistentMicrophoneEnabled(appLocal)}`,
     `mic.experimentSession=${persistentMicSession}`,
     `mic.actualReplyMode=${lastReplyMicMode}`,
     `mic.restartAttempts=${micRestartAttempts}`,
@@ -2969,11 +3115,11 @@ async function buildWebDiagnosticReport() {
     `interaction.enabled=true`,
     `routing.auditLimit=20`,
     `routing.auditPrivacy=no_transcript_or_name`,
-    `history.enabled=${historyEnabled(localStorage)}`,
+    `history.enabled=${historyEnabled(appLocal)}`,
     `autoRespond=${ui.autoRespond?.checked!==false}`,
     `keepAwake=${ui.keepAwake?.checked!==false}`,
     `playSentenceCount=${preferredSentenceCount(STORAGE.playSentenceCount)}`,
-    `colorMode=${localStorage.getItem(STORAGE.colorMode)||'vivid'}`,
+    `colorMode=${appLocal.getItem(STORAGE.colorMode)||'vivid'}`,
     `tts.firstChunkMs=${lastTtsFirstChunkMillis??'unmeasured'}`,
     `tts.generationCompleteMs=${lastTtsGenerationCompleteMillis??'unmeasured'}`,
     `tts.firstAudioMs=${lastTtsFirstAudioMillis??'unmeasured'}`,
@@ -3073,14 +3219,14 @@ function updateAppearanceSettings() {
 
 function applyAppearance() {
   if(appearanceTimer){clearInterval(appearanceTimer);appearanceTimer=null;}
-  const savedMode=localStorage.getItem(STORAGE.colorMode);
-  const {mode,vivid}=normalizeColorSettings(savedMode||ui.colorMode.value, localStorage.getItem(STORAGE.vivid)||ui.vividPalette.value);
+  const savedMode=appLocal.getItem(STORAGE.colorMode);
+  const {mode,vivid}=normalizeColorSettings(savedMode||ui.colorMode.value, appLocal.getItem(STORAGE.vivid)||ui.vividPalette.value);
   if(savedMode==='mono_red'||savedMode==='color_shift'){
-    localStorage.setItem(STORAGE.colorMode,mode);
-    localStorage.setItem(STORAGE.vivid,vivid);
+    appLocal.setItem(STORAGE.colorMode,mode);
+    appLocal.setItem(STORAGE.vivid,vivid);
   }
-  const soft=normalizeSoftPalette(localStorage.getItem(STORAGE.soft)||ui.softPalette.value);
-  const filled=normalizeFilledPalette(localStorage.getItem(STORAGE.filled)||ui.filledPalette.value);
+  const soft=normalizeSoftPalette(appLocal.getItem(STORAGE.soft)||ui.softPalette.value);
+  const filled=normalizeFilledPalette(appLocal.getItem(STORAGE.filled)||ui.filledPalette.value);
   ui.filledPalette.value=filled;
   ui.colorMode.value=mode;
   ui.vividPalette.value=vivid;
@@ -3121,14 +3267,18 @@ function withTimeout(promise,ms,message){
 
 async function ensureMoonshineIsolation({isCurrent=()=>true,manualStartAfterReload=false}={}) {
   if(!isCurrent())return false;
-  const nonJapanese=typeof languageUI!=='undefined' && languageUI.language!=='ja';
-  if(nonJapanese && whisperPerformanceSettings().threads==='1' && !(await hasImportedAcftModel()))return true;
+  const locale=languageUI?.language||'ja';
+  const streaming=locale==='ja'||MOONSHINE_SPECIALIST_LANGUAGES.includes(locale);
+  const imported=locale==='en'&&await hasImportedAcftModel();
+  if(!isCurrent())return false;
+  const required=streaming||imported;
+  if(!required && (locale!=='en'||whisperPerformanceSettings().threads==='1'))return true;
   if(window.crossOriginIsolated && typeof SharedArrayBuffer === 'function') {
-    sessionStorage.removeItem('emma_coi_reload_count');
+    appSession.removeItem('emma_coi_reload_count');
     return true;
   }
   if(!('serviceWorker' in navigator)) {
-    if(nonJapanese && !(await hasImportedAcftModel()))return true; // ONNX WASM single-thread fallback.
+    if(!required)return true; // Legacy ONNX WASM single-thread fallback.
     throw new Error('このブラウザではMoonshineに必要なService Workerを利用できません。');
   }
 
@@ -3155,15 +3305,17 @@ async function ensureMoonshineIsolation({isCurrent=()=>true,manualStartAfterRelo
   if(!isCurrent())return false;
   if(window.crossOriginIsolated && typeof SharedArrayBuffer === 'function') return true;
 
-  const reloadCount=Number(sessionStorage.getItem('emma_coi_reload_count')||'0');
+  const reloadCount=Number(appSession.getItem('emma_coi_reload_count')||'0');
   if(reloadCount<2) {
-    sessionStorage.setItem('emma_coi_reload_count',String(reloadCount+1));
-    if(manualStartAfterReload) sessionStorage.setItem('emma_coi_manual_start','1');
+    // An in-memory fallback does not survive navigation. Avoid a reload loop.
+    if(!appSession.setItem('emma_coi_reload_count',String(reloadCount+1)))
+      throw Error('ブラウザの保存設定を確認してから再試行してください。');
+    if(manualStartAfterReload) appSession.setItem('emma_coi_manual_start','1');
     location.reload();
     return false;
   }
 
-  if(nonJapanese && !(await hasImportedAcftModel()))return true; // Legacy ONNX can use single-thread fallback.
+  if(!required)return true; // Legacy ONNX can use single-thread fallback.
   throw new Error('Moonshineに必要なブラウザ分離を有効にできませんでした。通常のブラウザタブで開き直してください。');
 }
 

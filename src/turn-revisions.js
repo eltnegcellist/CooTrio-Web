@@ -25,6 +25,14 @@ export class TurnRevisions {
     this.parts.push(audio.slice());
     this.sampleCount += audio.length;
     this.continuing = false;
+    return this.mergeCurrent();
+  }
+  resumeDiscardedContinuation({force=false}={}) {
+    if(!this.hasAudio||(!this.continuing&&!force))return null;
+    this.continuing=false;
+    return this.mergeCurrent();
+  }
+  mergeCurrent() {
     const version = ++this.version;
     const merged = new Float32Array(this.sampleCount);
     let offset = 0;

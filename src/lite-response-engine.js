@@ -199,10 +199,24 @@ const FILLER_ONLY = new Set([
   "えっと", "えーと", "あの", "うん", "うんうん",
 ].map(normalize));
 
+// Normalize both script forms before testing whole short caregiver words.
+// Do not accept arbitrary short Katakana: Moonshine may emit babble/noise
+// in either script. Keep the established filler and long-utterance rules.
+const SHORT_CAREGIVER_WORDS = new Set([
+  "ママ", "パパ", "ネコ", "イヌ", "クマ", "パン", "ニャー",
+  "ワオ", "あらら", "あら", "おいで", "どうぞ", "みて", "まって",
+  "やだ", "いいよ", "はい", "まんま", "いない", "あつい", "さむい",
+  "いたい", "ねむい", "おみず", "りんご", "バナナ", "くっく", "ぞう",
+  "とり", "うま", "さる", "りす", "とら", "しか", "ばす",
+  "いす", "くつ", "はな", "みみ", "かお", "いち", "さん",
+  "ごめん", "すき", "だめ", "できた", "もっと", "あった", "いたよ",
+].map(normalize));
+
 export function isMeaningfulUtterance(raw) {
   const value=normalize(String(raw||'').replaceAll('[不明]','').replaceAll('[unclear]',''));
   if(!value || value==='不明' || value==='unclear') return false;
   if(FILLER_ONLY.has(value)) return false;
+  if(SHORT_CAREGIVER_WORDS.has(value)) return true;
   if(detectDrinkingAction(raw)) return true;
   if(Object.keys(detectNounTopics(raw)).length) return true;
   if(MEANINGFUL_SHORT_FORMS.some(x=>x && value.includes(x))) return true;

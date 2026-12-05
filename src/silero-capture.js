@@ -17,7 +17,10 @@ export class SileroCaptureDetector {
       this.worker.onmessage=({data})=>{
         if(this.closed)return;
         if(data.type==='ready'){clearTimeout(this.timer);this.initialized=true;resolve();}
-        else if(data.type==='error'){this.noteWorker('error');reject(Error(data.message));this.fail();}
+        else if(data.type==='error'){
+          if(data.epoch!==undefined&&data.epoch!==this.epoch){this.noteWorker('stale');return;}
+          this.noteWorker('error');reject(Error(data.message));this.fail();
+        }
         else if(data.type==='probability') {
           if(data.epoch!==this.epoch){this.noteWorker('stale');return;}
           this.pending=Math.max(0,this.pending-1);
@@ -94,7 +97,7 @@ export class SileroCaptureDetector {
     if(!this.dirty)return;
     this.epoch++;this.pending=0;this.noteWorker('reset');this.frameCount=0;this.vadSamples=0;this.captureStart=null;this.pendingEnd=null;
     this.policy.reset();this.resampler.reset();this.window.clear();this.base=0;this.dirty=false;
-    if(!this.closed)this.worker.postMessage({type:'reset'});
+    if(!this.closed)this.worker.postMessage({type:'reset',epoch:this.epoch});
   }
   reset() { this.resetSpeechOnly(); }
   close() { if(this.closed)return;this.closed=true;clearTimeout(this.timer);this.removeAbort?.();this.worker.terminate(); }

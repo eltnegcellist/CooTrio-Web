@@ -6,8 +6,9 @@ export function enhanceChoiceSelect(select) {
   const group=doc.createElement('div');
   group.className='settings-choice-buttons'+(compact?' settings-language-buttons':'');
   group.setAttribute('role','group');
-  group.setAttribute('aria-label',select.getAttribute('aria-label')||
-    select.closest('.choice-setting,.language-picker')?.querySelector('.choice-setting-title,.language-picker-title')?.textContent?.trim()||select.id);
+  const syncLabel=()=>{const label=select.getAttribute('aria-label')||
+    select.closest('.choice-setting,.language-picker')?.querySelector('.choice-setting-title,.language-picker-title')?.textContent?.trim()||select.id;
+    if(group.getAttribute('aria-label')!==label)group.setAttribute('aria-label',label);};
   let toggle,options,summary,open=false;
   if(compact){
     summary=doc.createElement('p');
@@ -57,6 +58,7 @@ export function enhanceChoiceSelect(select) {
   select.setAttribute('aria-hidden','true');
   select.tabIndex=-1;
   function sync(){
+    syncLabel();
     for(const [key,{button,option}] of buttons){
       const active=select.value===key;
       if(button.textContent!==option.textContent)button.textContent=option.textContent;

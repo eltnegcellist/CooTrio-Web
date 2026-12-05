@@ -6,14 +6,41 @@ export function createHistoryEntry(sessionId,japaneseText,englishText,topic,engi
 export class ConversationHistory {
   constructor(factory=globalThis.indexedDB) { this.factory=factory; this.opening=null; }
   open() {
-    return this.opening ||= new Promise((resolve,reject)=>{
-      if(!this.factory) return reject(new Error('このブラウザでは履歴を保存できません。'));
+    if(this.opening)return this.opening;
+    if(!this.factory)return Promise.reject(new Error('このブラウザでは履歴を保存できません。'));
+    let settled=false;
+    const operation=new Promise((resolve,reject)=>{
       const request=this.factory.open('mitsukotoba-conversation-history',1);
-      request.onupgradeneeded=()=>{request.result.createObjectStore('entries',{keyPath:'id'}).createIndex('createdAt','createdAt');};
-      request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>{db.close();this.opening=null;};resolve(db);};
-      request.onerror=()=>{this.opening=null;reject(request.error);};
-      request.onblocked=()=>reject(new Error('別のタブを閉じて履歴を開き直してください。'));
+      const fail=error=>{
+        if(settled)return;
+        settled=true;
+        if(this.opening===operation)this.opening=null;
+        reject(error);
+      };
+      request.onupgradeneeded=()=>{
+        // An abandoned blocked request can resume after a later retry.
+        if(settled){request.transaction?.abort();return;}
+        request.result.createObjectStore('entries',{keyPath:'id'}).createIndex('createdAt','createdAt');
+      };
+      request.onsuccess=()=>{
+        const db=request.result;
+        if(settled){db.close();return;}
+        settled=true;
+        const clear=()=>{if(this.opening===operation)this.opening=null;};
+        db.onversionchange=()=>{db.close();clear();};
+        db.onclose=clear;
+        resolve(db);
+      };
+      request.onerror=()=>fail(request.error);
+      request.onblocked=()=>fail(new Error('別のタブを閉じて履歴を開き直してください。'));
+    }).catch(error=>{
+      // Includes synchronous factory.open exceptions. A late failed request
+      // must not clear a newer attempt.
+      if(this.opening===operation)this.opening=null;
+      throw error;
     });
+    this.opening=operation;
+    return operation;
   }
   async append(entry) {
     const db=await this.open();
@@ -52,6 +79,7 @@ export class ConversationHistory {
       const tx=db.transaction('entries','readwrite'),store=tx.objectStore('entries');
       if(id===undefined)store.clear();else store.delete(id);
       tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+      tx.onabort=()=>reject(tx.error||new Error('履歴の削除が中断されました。'));
     });
   }
 }

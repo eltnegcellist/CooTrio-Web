@@ -23,7 +23,7 @@ export const PENGCHENG_ASSETS=Object.freeze([
     sha256:'6a4ed91c7b0cd85c4af568b9df376bff242aee3f172684cd0ed8d4d36f6f50fb'},
   // Worker digest/size is checked just like the huge model weights.
   {key:'worker',file:'pengcheng-worker.js',url:new URL('./pengcheng-worker.js',import.meta.url).href,
-    bytes:3939,sha256:'3b05f8a359ec00d9bad5ef531c1de7d17f1ec65a7d92d6bbb4d4dac233fc020b'}
+    bytes:4489,sha256:'4e5e229c969a656f37e230f70bc4f8e676c56309782afd238172afcc788d00e1'}
 ].map(meta=>Object.freeze({...meta,model:'pengchengstarling-th',
   url:meta.url||(meta.key==='wasm'||meta.key==='binding'||meta.key==='glue'
     ?new URL(meta.file,vendor).href:base+meta.file)})));
@@ -51,6 +51,13 @@ export async function createPengChengThaiAsr({onProgress=()=>{}}={}){
     pending.clear();
   };
   worker.onmessage=({data})=>{
+    if(closed)return;
+    // The verified classic Worker reports Emscripten onAbort with its init ID,
+    // even during a later decode. The WASM instance is unusable after abort.
+    // Handle this before looking up a request so all pending work settles.
+    if(data.type==='error'&&String(data.message||'').startsWith('PengChengStarling WASM aborted: ')){
+      close(data.message);return;
+    }
     if(data.type==='diagnostic'){onProgress({stage:'diagnostic',language:'th',message:data.message});return;}
     const task=pending.get(data.id);if(!task)return;
     pending.delete(data.id);clearTimeout(task.timer);

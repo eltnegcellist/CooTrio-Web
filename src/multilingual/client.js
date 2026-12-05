@@ -17,11 +17,11 @@ export class MultilingualClient {
       if(data.type==='progress'){this.onStatus(data);return;}
       const p=this.pending.get(data.requestId);if(!p)return;clearTimeout(p.timer);this.pending.delete(data.requestId);
       data.type==='error'?p.reject(Error(data.message)):p.resolve(data.result);
-    };worker.onerror=e=>{if(worker===this.worker)this.cancel(e.message||'Multilingual worker failed');};}
+    };const fail=e=>{if(worker===this.worker)this.cancel(e.message||'Multilingual worker failed');};worker.onerror=fail;worker.onmessageerror=fail;}
     return new Promise((resolve,reject)=>{const requestId=++this.seq;
       const timer=setTimeout(()=>this.cancel('Model preparation timed out. Retry.'),timeout);
       this.pending.set(requestId,{resolve,reject,timer});
-      try{this.worker.postMessage({type,requestId,...payload},transfer);}catch(e){clearTimeout(timer);this.pending.delete(requestId);reject(e);}
+      try{this.worker.postMessage({type,requestId,...payload},transfer);}catch(e){this.cancel(e.message||'Multilingual dispatch failed');}
     });
   }
   prepare(){if(this.ready)return Promise.resolve();if(this.preparing)return this.preparing;
@@ -29,6 +29,7 @@ export class MultilingualClient {
     const op=(async()=>{
       const supported=globalThis.crossOriginIsolated===true && typeof globalThis.SharedArrayBuffer==='function';
       const imported=!this.semanticOnly && supported && await hasImportedAcftModel();
+      if(token!==this.generation)throw Error('Language operation cancelled');
       this.asrBackend=this.semanticOnly?'semantic-only':imported?'acft':'legacy';
       if(imported)this.acft=new AdaptiveAcftClient({onStatus:this.onStatus});
       const info=await this.request('init',{threads:this.threadPreference,asrBackend:this.asrBackend});
@@ -78,9 +79,11 @@ export class MultilingualClient {
   cancel(message='Language operation cancelled'){
     this.resetSpeechLanguage();this.runtimeInfo=null;
     this.generation++;
-    this.worker?.terminate();this.worker=null;this.ready=false;this.preparing=null;
-    this.acft?.cancel(message);this.acft=null;this.asrBackend='legacy';
+    const worker=this.worker,acft=this.acft;
+    this.worker=null;this.ready=false;this.preparing=null;this.acft=null;this.asrBackend='legacy';
+    if(worker){worker.onmessage=null;worker.onerror=null;worker.onmessageerror=null;try{worker.terminate();}catch{}}
+    try{acft?.cancel(message);}catch{}
     for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Error(message));}this.pending.clear();
   }
-  cancelPending(){if(this.pending.size)this.cancel();}
+  cancelPending(){if(this.pending.size||this.preparing)this.cancel();}
 }

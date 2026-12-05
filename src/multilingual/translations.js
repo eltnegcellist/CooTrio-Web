@@ -475,7 +475,17 @@ for(const [index,source] of CATALOG.entries()) {
   if(!extra||extra.length!==ADDITIONAL_LOCALES.length)throw Error("Missing UI translations: "+row[1]);
   row.push(...extra);
 }
-const lookup=new Map(CATALOG.map(row=>[row[0].trim(),row]));
+// Preserve historical last-row precedence and make collisions testable.
+export const CATALOG_DUPLICATE_KEYS = [];
+const lookup=new Map();
+for(const row of CATALOG){
+  const key=row[0].trim();
+  if(lookup.has(key))CATALOG_DUPLICATE_KEYS.push(key);
+  lookup.set(key,row);
+}
+// Preserve recognition of previously translated error strings.
+const recognizedTranslations=CATALOG.slice();
+CATALOG.splice(0,CATALOG.length,...lookup.values());
 export function translate(text,language='ja') {
   const value=String(text??'');if(language==='ja')return value;
   const trimmed=value.trim(),row=lookup.get(trimmed);
@@ -506,6 +516,6 @@ export function describeError(error,language='ja') {
   const translated=translate(source,language);
   if(language==='ja'||translated!==source)return translated;
   // It may already have been localized at an earlier boundary.
-  if(CATALOG.some(row=>row[LOCALE_INDEX[language]]===source))return source;
+  if(recognizedTranslations.some(row=>row[LOCALE_INDEX[language]]===source))return source;
   return translate('処理中に不明なエラーが発生しました。',language);
 }

@@ -46,6 +46,7 @@ export class HiddenAudioPipelineProbe {
     this.asrErrors=0;
     this.replyStarts=0;
     this.replyCompletes=0;
+    this.lastReplyCompleteMs=null;
     this.events=[];
     this.levelWindows=new Map();
     this.worker={sent:0,received:0,stale:0,errors:0,resets:0,overflow:0,
@@ -162,6 +163,8 @@ export class HiddenAudioPipelineProbe {
     if(!field)return;
     this[field]++;
     const ms=Math.max(0,this.now()-this.startedAt);
+    // The bounded trace is for inspection, not the source of last-reply timing.
+    if(kind==='reply-complete')this.lastReplyCompleteMs=ms;
     if(this.events.length<32)this.events.push({ms,stage:kind});
     const window=this.windowAt();
     if(window.events.length<8)window.events.push(kind);
@@ -198,7 +201,7 @@ export class HiddenAudioPipelineProbe {
       zeroSignal:{...this.zeroSignal,zeroRunSeconds:this.zeroRunSeconds(),
         longestZeroRunSeconds:this.sampleRate>0?this.zeroSignal.longestZeroRunSamples/this.sampleRate:0,
         signalAfterReply:this.replyCompletes>0 && this.zeroSignal.lastNonzeroMs!==null
-          ? this.zeroSignal.lastNonzeroMs>=(this.events.findLast(e=>e.stage==='reply-complete')?.ms??Infinity)
+          ? this.zeroSignal.lastNonzeroMs>=(this.lastReplyCompleteMs??Infinity)
           : null},
       recovery:{...this.recovery}
     };

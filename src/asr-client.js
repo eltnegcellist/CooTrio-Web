@@ -23,13 +23,9 @@ export class MoonshineAsrClient {
         if(pending){this.requests.delete(data.id);pending.resolve(data.text);}
       } else this.onEvent(data);
     };
-    this.worker.onerror=(error)=>{
-      const failure=Error(error?.message||'Moonshine Worker error');
-      this.initialization?.reject(failure);
-      this.initialization=null;
-      for(const pending of this.requests.values())pending.reject(failure);
-      this.requests.clear();
-    };
+    const fail=error=>this.close(Error(error?.message||'Moonshine Worker error'));
+    this.worker.onerror=fail;
+    this.worker.onmessageerror=fail;
   }
   init({model='small',language=null,researchBenchmark=null}={}) {
     if(this.closed)return Promise.reject(Error('Moonshine worker was closed'));
@@ -37,11 +33,12 @@ export class MoonshineAsrClient {
     let resolve,reject;
     const promise=new Promise((a,b)=>{resolve=a;reject=b;});
     this.initialization={resolve,reject,promise};
-    this.worker.postMessage({type:'init',model,...(language?{language}:{}),...(researchBenchmark?{researchBenchmark}:{})});
+    try{this.worker.postMessage({type:'init',model,...(language?{language}:{}),...(researchBenchmark?{researchBenchmark}:{})});}
+    catch(error){this.close(error);}
     return promise;
   }
   resumeInit() {
-    if(!this.closed)this.worker.postMessage({type:'resume-init'});
+    if(!this.closed)try{this.worker.postMessage({type:'resume-init'});}catch(error){this.close(error);}
   }
   transcribe(audio) {
     if(this.closed)return Promise.reject(Error('Moonshine worker was closed'));
@@ -50,14 +47,14 @@ export class MoonshineAsrClient {
     return new Promise((resolve,reject)=>{
       this.requests.set(id,{resolve,reject});
       try{this.worker.postMessage({type:'transcribe',id,audio:copy.buffer},[copy.buffer]);}
-      catch(error){this.requests.delete(id);reject(error);}
+      catch(error){this.close(error);}
     });
   }
-  close() {
+  close(error=Error('Moonshine worker closed')) {
     if(this.closed)return;
     this.closed=true;
-    this.worker.terminate();
-    const error=Error('Moonshine worker closed');
+    this.worker.onmessage=null;this.worker.onerror=null;this.worker.onmessageerror=null;
+    try{this.worker.terminate();}catch{}
     this.initialization?.reject(error);
     this.initialization=null;
     for(const pending of this.requests.values())pending.reject(error);

@@ -5,7 +5,13 @@ export function createBlackScreenMode({doc=document,storage=localStorage,clock=g
   let overlay,button,replyButton,renderControls=()=>{},hideTimer,holdTimer,pointer=null,previousFocus=null,blocked=[];
   const clearHide=()=>{clock.clearTimeout(hideTimer);hideTimer=null;};
   function cancelHold(){clock.clearTimeout(holdTimer);holdTimer=null;pointer=null;}
-  function hide(){clearHide();cancelHold();for(const b of [button,replyButton])if(b){b.hidden=true;b.style.display='none';}}
+  function hide(){
+    const focusedControl=doc.activeElement===button||doc.activeElement===replyButton;
+    clearHide();cancelHold();
+    for(const b of [button,replyButton])if(b){b.hidden=true;b.style.display='none';}
+    // Auto-hide/manual reply must not strand focus on an invisible control.
+    if(active&&focusedControl)overlay.focus({preventScroll:true});
+  }
   function reveal(){if(!active||pointer!==null)return;renderControls();clearHide();for(const b of [button,replyButton]){b.hidden=false;b.style.display='block';}hideTimer=clock.setTimeout(hide,3000);}
   function close(){
     generation++;requested=false;active=false;hide();
@@ -67,7 +73,11 @@ export function createBlackScreenMode({doc=document,storage=localStorage,clock=g
     overlay.addEventListener('selectstart',e=>e.preventDefault());
     overlay.addEventListener('dragstart',e=>e.preventDefault());
     overlay.addEventListener('touchstart',e=>{if(e.target===button||e.target===replyButton)e.preventDefault();},{passive:false});
-    overlay.addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();if(!button.hidden)(doc.activeElement===replyButton?button:replyButton).focus();}else if(e.target===overlay&&(e.key==='Enter'||e.key===' ')){e.preventDefault();reveal();button.focus();}});
+    overlay.addEventListener('keydown',e=>{if(e.key==='Tab'){
+      e.preventDefault();
+      if(button.hidden)reveal();
+      if(!button.hidden)(doc.activeElement===overlay?(e.shiftKey?button:replyButton):doc.activeElement===replyButton?button:replyButton).focus();
+    }else if(e.target===overlay&&(e.key==='Enter'||e.key===' ')){e.preventDefault();reveal();button.focus();}});
     function begin(id,b){
       if(!active||b.hidden||pointer!==null)return;
       clearHide();pointer=id;

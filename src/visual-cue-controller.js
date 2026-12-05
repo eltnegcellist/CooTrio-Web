@@ -7,10 +7,15 @@ export function resolveVisualCue(text,catalog=VISUAL_CUE_RUNTIME_CATALOG,tempera
   // When all 26 clips are eventually approved, the newly recorded texts also
   // resolve to their corresponding direction-specific cue, without changing
   // or polluting any original legacy text binding.
-  if(approvedTemperatureAudioComplete()&&['hot','cold'].includes(temperatureDirection)){
-    const bank=TEMPERATURE_DIRECTION_TEXTS[temperatureDirection];
-    if([...bank.topics,...Object.values(bank.combined).flat()].some(x=>normalizeCueText(x)===normalizeCueText(text))){
-      const assetId='temperature-'+temperatureDirection+'-candidate';
+  if(approvedTemperatureAudioComplete()){
+    const directions=temperatureDirection==null?['hot','cold']:
+      ['hot','cold'].includes(temperatureDirection)?[temperatureDirection]:[];
+    const matches=directions.filter(direction=>{
+      const bank=TEMPERATURE_DIRECTION_TEXTS[direction];
+      return [...bank.topics,...Object.values(bank.combined).flat()].some(x=>normalizeCueText(x)===normalizeCueText(text));
+    });
+    if(matches.length===1){
+      const assetId='temperature-'+matches[0]+'-candidate';
       if(catalog.assets[assetId])return {type:'asset',assetId};
     }
   }
@@ -22,6 +27,11 @@ export function resolveVisualCue(text,catalog=VISUAL_CUE_RUNTIME_CATALOG,tempera
     if(catalog.assets[assetId])return {type:'asset',assetId};
   }
   return plan;
+}
+
+// A displayed excerpt is not a new phrase identity. Keep the full recording's binding.
+export function resolvePlaybackVisualCue(text,{recordingText=text,temperatureDirection=null}={},catalog=VISUAL_CUE_RUNTIME_CATALOG){
+  return resolveVisualCue(recordingText||text,catalog,temperatureDirection);
 }
 
 /** Optional turn-owned visual. Audio may end before the next parent utterance finishes. */
@@ -69,7 +79,7 @@ export function createVisualCueController({document=globalThis.document,baseUrl=
  document.addEventListener('visibilitychange',visibility);media?.addEventListener?.('change',reduction);
  return {
   configure(settings={}){mode=settings.mode==='visual'?'visual':'emma';motion=settings.motion!==false;void render();},
-  begin(text,{temperatureDirection=null}={}){cancelExpiry();const token=++serial;current={token,plan:resolveVisualCue(text,catalog,temperatureDirection),playbackFinished:false};void render();return token;},
+  begin(text,options={}){cancelExpiry();const token=++serial;current={token,plan:resolvePlaybackVisualCue(text,options,catalog),playbackFinished:false};void render();return token;},
   // Hold the cue throughout playback and for ten seconds after audio ends.
   end(token){
    if(current?.token!==token||current.playbackFinished||disposed)return;
@@ -78,7 +88,7 @@ export function createVisualCueController({document=globalThis.document,baseUrl=
   },
   // The microphone/VAD decides when the parent's next utterance has ended.
   nextUtteranceFinished(){stop();},stop,
-  preload(text,{temperatureDirection=null}={}){const p=resolveVisualCue(text,catalog,temperatureDirection);if(mode!=='visual'||p?.type!=='asset')return;const a=catalog.assets[p.assetId];if(a)decode(new URL(motion&&!media?.matches?a.image:a.poster,baseUrl).href).catch(()=>{});},
+  preload(text,options={}){const p=resolvePlaybackVisualCue(text,options,catalog);if(mode!=='visual'||p?.type!=='asset')return;const a=catalog.assets[p.assetId];if(a)decode(new URL(motion&&!media?.matches?a.image:a.poster,baseUrl).href).catch(()=>{});},
   dispose(){stop();disposed=true;document.removeEventListener('visibilitychange',visibility);media?.removeEventListener?.('change',reduction);}
  };
 }

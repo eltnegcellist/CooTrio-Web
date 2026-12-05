@@ -17,17 +17,31 @@ function reset() { state=new Float32Array(256);context=new Float32Array(64); }
 async function modelBytes() {
   const url=new URL('../assets/vad/silero_vad.onnx',import.meta.url).href;
   let cache;try { cache=await caches.open('mitsukotoba-silero-'+MODEL_SHA); } catch {}
-  let response=await cache?.match(url);
-  if(!response) { response=await fetch(url);if(!response.ok)throw Error('Sileroモデルを取得できませんでした。'); }
-  const data=await response.clone().arrayBuffer();
-  const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
-  if(actual!==MODEL_SHA) { await cache?.delete(url);throw Error('Sileroモデルの検証に失敗しました。'); }
-  try { await cache?.put(url,response); } catch {}
+  const verify=async response=>{
+    if(!response?.ok)return null;
+    const data=await response.clone().arrayBuffer();
+    const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
+    return actual===MODEL_SHA?data:null;
+  };
+  let cached=null,data=null;
+  try{cached=await cache?.match(url);data=await verify(cached);}catch{}
+  if(data)return data;
+  if(cached){try{await cache?.delete(url);}catch{}}
+  // Retry the pinned network asset once after a corrupt or unavailable cache.
+  const response=await fetch(url);
+  if(!response.ok)throw Error('Sileroモデルを取得できませんでした。');
+  data=await verify(response);
+  if(!data)throw Error('Sileroモデルの検証に失敗しました。');
+  try{await cache?.put(url,response);}catch{}
   return data;
 }
-let serial=Promise.resolve();
+let serial=Promise.resolve(),latestEpoch=0;
 self.onmessage=({data})=>{
+  // Note resets when received, not after the old inference queue drains.
+  if(data.type==='reset')latestEpoch=Number.isSafeInteger(data.epoch)?Math.max(latestEpoch,data.epoch):latestEpoch+1;
+  const stale=()=>data.type==='frame'&&data.epoch!==latestEpoch;
   serial=serial.then(async()=>{
+    if(stale())return;
     if(data.type==='init') {
       await prepareRuntime();
       ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
@@ -41,10 +55,11 @@ self.onmessage=({data})=>{
       let output;
       try {
         output=await session.run(feeds);state=new Float32Array(output.stateN.data);context=data.samples.slice(448);
-        self.postMessage({type:'probability',probability:output.output.data[0],epoch:data.epoch,endSample:data.endSample});
+        if(!stale())self.postMessage({type:'probability',probability:output.output.data[0],epoch:data.epoch,endSample:data.endSample});
       } finally {
         for(const t of Object.values(feeds))t.dispose();if(output)for(const t of Object.values(output))t.dispose();
       }
     }
-  }).catch(error=>self.postMessage({type:'error',message:error.message||String(error)}));
+  }).catch(error=>{if(!stale())self.postMessage({type:'error',message:error.message||String(error),...(data.type==='frame'?{epoch:data.epoch}:{})});});
+  return serial;
 };

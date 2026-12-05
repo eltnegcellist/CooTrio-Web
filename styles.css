@@ -11,6 +11,7 @@
   --secondary-container:#ffd9e5;
   --on-secondary-container:#4d1027;
   --surface:#fffbff;
+  --on-surface:#211a24;
   --surface-variant:#f2ecf4;
   --on-surface-variant:#4b454e;
   --outline:#7c747f;
@@ -762,7 +763,7 @@ body{
   justify-content:center;
   min-width:28px;
   height:24px;
-  margin-left:3px;
+  margin-inline-start:3px;
   padding:0 6px;
   border-radius:999px;
   background:rgba(111,77,176,.10);
@@ -777,7 +778,7 @@ body{
   font-weight:900;
 }
 .guideline-card{
-  border-left-color:rgba(54,162,105,.58)!important;
+  border-inline-start-color:rgba(54,162,105,.58)!important;
 }
 .reference-card:target{
   outline:3px solid rgba(111,77,176,.20);
@@ -1596,3 +1597,7 @@ html[lang="ar"]{letter-spacing:normal}
 #whyScreen .why-more-link:focus-visible{
   outline:2px solid var(--primary);outline-offset:-2px;border-radius:6px;
 }
+
+/* Directional navigation mirrors in RTL; English replies and logos do not. */
+html[dir="rtl"] #settingsScreen .settings-sharing-chevron,
+html[dir="rtl"] #whyScreen .why-more-link > span:last-child{transform:scaleX(-1)}

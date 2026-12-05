@@ -1,4 +1,4 @@
-import {loadFrequencyClassifier,applyFrequencyClassifier} from '../frequency/classifier.js';
+import {loadFrequencyClassifier,applyOptionalE5FrequencyClassifier} from '../frequency/classifier.js';
 import {classifyTemperatureWithEncoder} from '../frequency/temperature-direction.js';
 let frequencyModel;
 import {prepareAssets,digest} from './assets.js';
@@ -113,7 +113,7 @@ async function handle(data) {
     const features=await extractor('query: '+String(data.text),{pooling:'mean',normalize:true,truncation:true,max_length:512});
     try{
       const embedding=Array.from(features.data),language=data.language||'en';
-      const result=applyFrequencyClassifier(embedding,classifyE5(embedding,heads),frequencyModel,language);
+      const result=applyOptionalE5FrequencyClassifier(embedding,classifyE5(embedding,heads),frequencyModel,language);
       if(selectE5Axes(result.topic,result.interaction).topic==='temperature'){
         // Exact same pinned E5 encoder, with the same query prefix and pooling.
         // Prototypes are computed once per language and then held in memory.

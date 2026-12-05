@@ -24,6 +24,8 @@ The app path differs from the old site. You may need to download models again, g
 
 ### Releases
 
+v1.3.2 improves conversation continuity, recorded playback, offline startup, and multilingual display.
+
 v1.3.1 uses plain speech-recognition labels during setup and downloads.
 
 v1.3.0 adds Emma’s A3 recordings, three-sentence playback by default, and an optional blank screen during conversations.
@@ -55,6 +57,8 @@ Ruriモデルは[既存のruri_int8](https://github.com/eltnegcellist/ruri_int8)
 旧サイトとはアプリのパスが異なります。モデルの再取得、マイクの再許可、PWAの再インストールが必要になる場合があります。旧サイトの保存状態の引き継ぎは保証しません。
 
 ### リリース
+
+v1.3.2では、会話の継続、収録音声の再生、オフライン起動、多言語表示を改善しました。
 
 v1.3.1では、準備・ダウンロード画面に「音声認識」と表示します。
 

@@ -19,7 +19,8 @@ export function normalizeParentSpeech(text) {
     .replaceAll('わらった', '笑った')
     .replaceAll('ねむく', '眠く')
     .replaceAll('ねむそう', '眠そう')
-    .replaceAll('はれて', '晴れて');
+    .replaceAll('はれて', '晴れて')
+    .replaceAll('お日様', 'おひさま');
 }
 
 const POLITE_ACTIONS = [

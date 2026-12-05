@@ -6,6 +6,7 @@ class EmmaAec3PcmCapture extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.failed=false;
+    this.stopped=false;
     this.engine=null;
     try {
       const wasm=instantiate(options.processorOptions.module);
@@ -16,14 +17,23 @@ class EmmaAec3PcmCapture extends AudioWorkletProcessor {
       this.port.postMessage({type:'aec3-error',message:String(error?.message||error)});
     }
     this.port.onmessage=event=>{
-      if(event.data?.type==='stop'){
-        this.engine?.destroy();
-        this.engine=null;
+      if(event.data?.type==='stop'&&!this.stopped){
+        this.stopped=true;
+        this.closeEngine();
+        this.port.onmessage=null;
+        this.port.close?.();
       }
     };
   }
 
+  closeEngine() {
+    const engine=this.engine;
+    this.engine=null;
+    try { engine?.destroy(); } catch {}
+  }
+
   process(inputs) {
+    if(this.stopped)return false;
     const mic=inputs[0]?.[0];
     if(!mic)return true;
     const reference=inputs[1]?.[0]??new Float32Array(mic.length);
@@ -36,6 +46,7 @@ class EmmaAec3PcmCapture extends AudioWorkletProcessor {
         // Never silently keep playing BGM with unfiltered microphone input.
         this.failed=true;
         this.port.postMessage({type:'aec3-error',message:String(error?.message||error)});
+        this.closeEngine();
         pcm.set(mic);
       }
     } else pcm.set(mic);

@@ -15,6 +15,19 @@ const BGM_WASM_ENGINES={
   },
 };
 const stopStream=stream=>stream?.getTracks?.().forEach(track=>track.stop());
+// Stop every processor, including failed or not-yet-ready WASM instances.
+// Let the processor receive stop before it closes its end of the port.
+const releasedWorklets=new WeakSet();
+function releaseWorklet(node){
+  if(!node||releasedWorklets.has(node))return;
+  releasedWorklets.add(node);
+  node.onprocessorerror=null;
+  if(node.port){
+    node.port.onmessage=null;
+    try{node.port.postMessage({type:'stop'});}catch{}
+  }
+  try{node.disconnect();}catch{}
+}
 const safeMicError=error=>['NotAllowedError','NotReadableError','NotFoundError',
   'AbortError','NotSupportedError','SecurityError','TimeoutError'].includes(error?.name)
   ? error.name : 'Error';
@@ -61,7 +74,7 @@ export class EmmaMicrophone {
     if(generation !== this.generation) return;
     this.stream = stream;
     const context = this.context = this.bgmContext ?? new AudioContext({ latencyHint: 'interactive' });
-    if (this.context.state === 'suspended') {
+    if (['suspended','interrupted'].includes(this.context.state)) {
       await withTimeout(
         this.context.resume(),
         5000,
@@ -87,14 +100,23 @@ export class EmmaMicrophone {
             processorOptions:{module:wasmModule}
           });
           const aecNode=bgmNode;
-          await withTimeout(new Promise((resolve,reject)=>{
-            aecNode.port.onmessage=event=>{
-              if(event.data?.type==='ready')resolve();
-              else if(event.data?.type===mode+'-error')reject(Error(event.data.message||engine.label+' failed'));
-            };
-            aecNode.onprocessorerror=()=>reject(Error(engine.label+' processor failed'));
-          }),10000,engine.label+' initialization timed out');
-          if(generation!==this.generation){aecNode.disconnect();return;}
+          // Own the provisional node before awaiting ready.
+          this.bgmReference=aecNode;
+          let cancelInit;
+          try {
+            await withTimeout(new Promise((resolve,reject)=>{
+              cancelInit=()=>reject(Error('Audio worklet initialization cancelled'));
+              this.cancelBgmInit=cancelInit;
+              aecNode.port.onmessage=event=>{
+                if(event.data?.type==='ready')resolve();
+                else if(event.data?.type===mode+'-error')reject(Error(event.data.message||engine.label+' failed'));
+              };
+              aecNode.onprocessorerror=()=>reject(Error(engine.label+' processor failed'));
+            }),10000,engine.label+' initialization timed out');
+          } finally {
+            if(this.cancelBgmInit===cancelInit)this.cancelBgmInit=null;
+          }
+          if(generation!==this.generation){releaseWorklet(aecNode);return;}
           this.aec3Ready=mode==='aec3';
           this.speexReady=mode==='speex';
         } else {
@@ -108,8 +130,8 @@ export class EmmaMicrophone {
         }
         this.bgmReference=bgmNode;
       } catch(error) {
+        releaseWorklet(bgmNode);
         if(generation!==this.generation)return;
-        try{bgmNode?.disconnect();}catch{}
         bgmNode=null;
         this.bgmReference=null;
         this.onDiagnostic?.('bgm-echo-filter-unavailable',{name:safeMicError(error)});
@@ -266,7 +288,7 @@ export class EmmaMicrophone {
     if(result.event==='speech-cancel') {
       this.setSileroSpeechActive(false);
       this.onDiagnostic?.('speech-cancel');
-      this.onState?.('listening');
+      this.onState?.('listening',{discardedContinuation:true});
       return;
     }
     if (result.event === 'speech-start') {
@@ -280,8 +302,11 @@ export class EmmaMicrophone {
       if (downsampled.length >= 16000 * 0.32) {
         this.onDiagnostic?.('utterance');
         this.onUtterance?.(downsampled);
+      } else {
+        // No ASR job owns the state for a discarded short endpoint.
+        this.onState?.('listening',{discardedContinuation:true});
       }
-      // The caller owns the state now (ASR may already be running).
+      // An accepted utterance is now owned by the ASR caller.
     }
   }
 
@@ -302,7 +327,7 @@ export class EmmaMicrophone {
   }
 
   async ensureActive() {
-    if (this.context && this.context.state === 'suspended') {
+    if (this.context && ['suspended','interrupted'].includes(this.context.state)) {
       await withTimeout(
         this.context.resume(),
         5000,
@@ -316,27 +341,27 @@ export class EmmaMicrophone {
     this.setSileroSpeechActive(false);
     this.vadAbort?.abort();
     this.vadAbort=null;
-    if(this.node?.port){
-      if(this.aec3Ready || this.speexReady)this.node.port.postMessage({type:'stop'});
-      this.node.port.onmessage=null;
-      this.node.onprocessorerror=null;
-    }
+    this.cancelBgmInit?.();
+    this.cancelBgmInit=null;
     this.aec3Ready=false;
     this.speexReady=false;
-    this.node?.disconnect();
-    if (this.bgmReference !== this.node) this.bgmReference?.disconnect();
-    this.bgmReference = null;
-    this.silent?.disconnect?.();
-    this.silent = null;
-    this.source?.disconnect?.();
+    releaseWorklet(this.node);
+    releaseWorklet(this.bgmReference);
+    this.bgmReference=null;
+    this.node=null;
+    try{this.silent?.disconnect?.();}catch{}
+    this.silent=null;
+    try{this.source?.disconnect?.();}catch{}
     this.source=null;
-    stopStream(this.stream);
-    if (this.context && !this.bgmContext && this.context.state !== 'closed') await this.context.close();
-    this.stream = null;
-    this.context = null;
-    this.node = null;
-    this.vad.reset();
-    this.vad.close?.();
+    const stream=this.stream,context=this.context;
+    this.stream=null;
+    this.context=null;
+    try{stopStream(stream);}catch{}
+    try{this.vad.reset();}finally{
+      try{this.vad.close?.();}finally{
+        if(context && !this.bgmContext && context.state!=='closed')await context.close();
+      }
+    }
   }
 }
 

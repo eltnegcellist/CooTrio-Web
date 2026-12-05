@@ -23,6 +23,14 @@ export async function loadFrequencyClassifier(encoder,{fetcher=globalThis.fetch,
   }
   return {config,support,languages};
 }
+// The original E5 heads are language-independent. Skip only the optional
+// locale-specific extension for unsupported detected languages; never relabel
+// them as English. Known-language and model-integrity errors still propagate.
+export function applyOptionalE5FrequencyClassifier(embedding,baseline,model,language){
+  const code=String(language||'').toLowerCase().split(/[-_]/)[0],locale=code==='fil'?'tl':code;
+  if(!Object.hasOwn(model.languages,locale))return {...baseline,frequencyLanguage:null};
+  return applyFrequencyClassifier(embedding,baseline,model,locale);
+}
 export function applyFrequencyClassifier(embedding,baseline,model,language){
   const baseLanguage=String(language||'').toLowerCase().split('-')[0];language=baseLanguage==='fil'?'tl':baseLanguage;
   const heads=model.languages[language];if(!heads)throw Error('この言語の追加分類器がありません。');

@@ -28,8 +28,10 @@ export function installSemanticPanel({controller,engine,beforeChange,storage=loc
     if(route && route.route===lastResponse.scene){
       const percent=x=>typeof x==='number' ? (x*100).toFixed(1)+'%' : '—';
       if(route.policy===RURI_C_SOURCE)lines.push(['分類方式','Ruri C']);
-      lines.push(['Ruri Topic（生判定）',`${route.topicRaw||'—'} / ${percent(route.topicProbability)} / ${route.topicStatus}`],
-        ['Ruri Interaction（生判定）',`${route.interactionRaw||'—'} / ${percent(route.interactionProbability)} / ${route.interactionStatus}`],
+      else if(route.policy==='e5')lines.push(['分類方式','E5']);
+      const model=route.policy==='e5'?'E5':'Ruri';
+      lines.push([model+' Topic（生判定）',`${route.topicRaw||'—'} / ${percent(route.topicProbability)} / ${route.topicStatus}`],
+        [model+' Interaction（生判定）',`${route.interactionRaw||'—'} / ${percent(route.interactionProbability)} / ${route.interactionStatus}`],
         ['英文の採用経路',route.route],['選択理由',route.reason]);
     }
     if(result?.topic){
