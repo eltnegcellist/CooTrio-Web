@@ -65,21 +65,63 @@ export function localHistoryStamp(value,locale=undefined) {
 export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,avatar,translate=value=>value,confirmAction=message=>globalThis.confirm(message),describeError=error=>error?.message||'音声の準備または再生に失敗しました。',playSentenceCount=()=>3,setPlaySentenceCount=()=>{},usePartialPlayback=()=>false}) {
   const $=id=>document.getElementById(id);
   const dialog=$('featureDialog'), body=$('featureBody'), title=$('featureTitle');
-  let generation=0,kind='';
+  let generation=0,kind='',lifecycle=0,transitioning=false,closeConfirmation=null;
+  let transitionStop=Promise.resolve();
+  function stopTransition(){
+    transitionStop=transitionStop.catch(()=>{}).then(()=>stop());
+    return transitionStop;
+  }
   const button=(value,handler,className='outline-button')=>{
     const el=document.createElement('button');el.type='button';el.textContent=value;el.className=className;el.addEventListener('click',handler);return el;
   };
   const text=(value,tag='p',className='')=>{const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;};
-  async function close(){generation++;kind='';await stop();dialog.close();}
-  async function requestClose(){if(kind!=='play'||await confirmAction(translate('おとなの方へ：遊びを終えて戻りますか？会話は自動で始まりません。'),{confirmLabel:'戻る',cancelLabel:'遊びを続ける'}))close();}
+  async function close(){
+    const token=++lifecycle;
+    generation++;kind='';transitioning=true;
+    // Release retained history text immediately, even if stopping fails.
+    body.replaceChildren();
+    if(dialog.open)dialog.close();
+    try{await stopTransition();}catch(error){console.warn('Feature stop failed',error);}
+    finally{if(token===lifecycle)transitioning=false;}
+  }
+  async function requestClose(){
+    if(!kind)return;
+    const token=lifecycle;
+    if(kind!=='play')return close();
+    if(closeConfirmation===token)return;
+    closeConfirmation=token;
+    try{
+      const accepted=await confirmAction(translate('おとなの方へ：遊びを終えて戻りますか？会話は自動で始まりません。'),{confirmLabel:'戻る',cancelLabel:'遊びを続ける'});
+      if(accepted&&token===lifecycle)return close();
+    }catch(error){console.warn('Feature confirmation failed',error);}
+    finally{if(closeConfirmation===token)closeConfirmation=null;}
+  }
   $('featureClose').addEventListener('click',requestClose);
   dialog.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
+  dialog.addEventListener('close',()=>{if(!dialog.open&&kind&&!transitioning)void close();});
   document.addEventListener('visibilitychange',()=>{
-    if(!dialog.open)return;
-    if(document.hidden){generation++;stop();if(kind==='play')showTopics();}
+    if(!dialog.open||transitioning||!kind)return;
+    if(document.hidden){generation++;Promise.resolve().then(stop).catch(error=>console.warn('Feature stop failed',error));if(kind==='play')showTopics();}
     else if(kind==='history')showHistory();
   });
-  async function open(type){generation++;kind=type;await stop();body.replaceChildren();title.textContent=type==='play'?'押して聞く':'会話履歴';dialog.showModal();}
+  async function open(type){
+    const token=++lifecycle;
+    generation++;kind=type;transitioning=true;body.replaceChildren();
+    try{
+      await stopTransition();
+      if(token!==lifecycle)return false;
+      title.textContent=type==='play'?'押して聞く':'会話履歴';
+      if(!dialog.open)dialog.showModal();
+      return true;
+    }catch(error){
+      if(token===lifecycle){
+        generation++;kind='';body.replaceChildren();
+        if(dialog.open)dialog.close();
+      }
+      console.warn('Feature open failed',error);
+      return false;
+    }finally{if(token===lifecycle)transitioning=false;}
+  }
 
   async function showHistory(selecting=false){
     const token=++generation;
@@ -165,7 +207,8 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
               if(token!==generation||ticket!==replayTicket)return;
               await prepare();
               if(token!==generation||ticket!==replayTicket)return;
-              await speak(entry.englishText,{recordingText:entry.recordingText||entry.englishText});
+              await speak(entry.englishText,{recordingText:entry.recordingText||entry.englishText,
+                temperatureDirection:entry.temperatureDirection??null,historyReplay:true});
             }catch(error){
               if(token===generation&&ticket===replayTicket)card.append(text(translate('再生できませんでした：')+describeError(error)));
             }finally{
@@ -221,7 +264,7 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
     const data=loadedData||await loadTopics();if(token!==generation)return;
     const phrases=topic?.phrases||allTopicPhrases(data);
     const topicLabel=topic?.label||'すべての話題';
-    const topicButton=button('話題を変更',async()=>{await stop();showTopics();});
+    const topicButton=button('話題を変更',async()=>{await stop();if(token===generation)showTopics();});
     topicButton.classList.add('play-topic-change');
 
     const sentenceToolbar=document.createElement('div');
@@ -290,7 +333,7 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
       body.append(button('再試行',()=>playTopic(topic, data)));
     }}
   }
-  $('playButton').addEventListener('click',async()=>{await open('play');startAllTopics();});
-  $('historyButton').addEventListener('click',async()=>{await open('history');showHistory();});
+  $('playButton').addEventListener('click',async()=>{if(await open('play'))startAllTopics();});
+  $('historyButton').addEventListener('click',async()=>{if(await open('history'))showHistory();});
   return {isOpen:()=>dialog.open || Boolean(kind)};
 }

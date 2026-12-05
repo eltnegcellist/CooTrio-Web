@@ -1,4 +1,5 @@
-// Playback always uses the explicitly selected, verified recorded bank.
+// Playback uses the explicitly selected, verified recorded bank, except a
+// shortened history entry may recover its original A3 excerpt if Qwen lacks it.
 import { PrerecordedVoiceBank } from './prerecorded-voice.js?v=a3-v6';
 import {A3_RECORDING, QWEN_RECORDING} from './emma-voice-selection.js';
 const profiles = {
@@ -6,7 +7,7 @@ const profiles = {
   [QWEN_RECORDING]: {engine:'qwen3-prerecorded', model:'Qwen3-TTS-1.7B-Base-8bit',
     voice:'Mitsukotoba-1202', generationSeed:1202, license:'Apache-2.0'}
 };
-let recording = A3_RECORDING, bank;
+let recording = A3_RECORDING, bank, historyA3Bank;
 let recoveryRounds = 0, recoveryTimer = null;
 function reportPrefetch(activeBank, status) {
   if (activeBank !== bank) return;
@@ -47,6 +48,7 @@ self.onmessage = async event => {
         recoveryRounds = 0;
         recording = selected;
         bank = new PrerecordedVoiceBank({recording});
+        historyA3Bank = null;
       }
       const activeBank = bank;
       await activeBank.init();
@@ -69,12 +71,22 @@ self.onmessage = async event => {
       if (!text) throw Error('再生する英文がありません。');
       const activeBank = bank;
       const excerptText = typeof data.excerptText === 'string' ? data.excerptText : null;
-      const {blob, playbackDurationMs} = excerptText
+      let clip = excerptText
         ? await activeBank.audioForExcerpt(text, excerptText)
         : {blob: await activeBank.audioFor(text)};
       if (activeBank !== bank) return;
+      let playedRecording = recording;
+      // A shortened entry was created with A3. Do not silently read its full
+      // three-sentence Qwen recording or change the user's selected voice.
+      if (!clip.blob && data.historyReplay === true && excerptText && recording === QWEN_RECORDING) {
+        const fallback = historyA3Bank ||= new PrerecordedVoiceBank({recording:A3_RECORDING});
+        clip = await fallback.audioForExcerpt(text, excerptText);
+        if (activeBank !== bank) return;
+        playedRecording = A3_RECORDING;
+      }
+      const {blob, playbackDurationMs} = clip;
       if (!blob) throw Error('この英文に対応する事前収録音源がありません。音声を再準備してください。');
-      const {engine, voice} = profiles[recording];
+      const {engine, voice} = profiles[playedRecording];
       self.postMessage({type:'audio',requestId:data.requestId,index:0,sentence:excerptText||text,blob,playbackDurationMs,engine,voice});
       self.postMessage({type:'complete',requestId:data.requestId,total:1,engine,voice});
     }

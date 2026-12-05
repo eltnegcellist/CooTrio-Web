@@ -26,6 +26,7 @@ export class PrerecordedVoiceBank {
     this.cacheStorage = cacheStorage;
     this.wait = wait;
     this.memory = new Map();
+    this.memoryBytes=0;
     this.inFlight = new Map();
     this.prefetchPromise = null;
     this.prefetchComplete = false;
@@ -108,40 +109,64 @@ export class PrerecordedVoiceBank {
     }
   }
 
-  async clip(entry, {background = false} = {}) {
+  // Playback and prefetch share the bytes, but prefetch must independently
+  // know whether those bytes actually reached persistent storage.
+  async clip(entry, options={}) {
+    return (await this.clipResult(entry,options)).blob;
+  }
+
+  async clipResult(entry) {
     const url = new URL(entry.file, this.manifestUrl).href;
     if (this.inFlight.has(url)) return this.inFlight.get(url);
-    const pending = this.loadClip(entry, url, {background})
+    const pending = this.loadClip(entry, url)
       .finally(() => this.inFlight.delete(url));
     this.inFlight.set(url, pending);
     return pending;
   }
 
-  async loadClip(entry, url, {background = false} = {}) {
-    // CacheStorage may be unavailable in private/low-storage browser sessions.
-    // A failed cache read must not prevent a valid on-demand playback.
-    const existing = this.memory.get(url) || await this.cache?.match(url).catch(() => null);
-    if (existing) {
-      const bytes = await existing.clone().arrayBuffer();
-      if (await this.valid(bytes, entry)) return new Blob([bytes], {type: 'audio/mp4'});
-      await this.cache?.delete(url).catch(() => {});
-      this.memory.delete(url);
-    }
-    const bytes = await this.fetchVerifiedClip(entry, url);
-    const stored = new Response(bytes, {headers: {'Content-Type': 'audio/mp4'}});
-    try {
-      if (this.cache) await this.cache.put(url, stored.clone());
-      else if (!background) this.memory.set(url, stored);
-    } catch (error) {
-      // On-demand playback should work even when persistence is unavailable.
-      if (background) {
-        this.prefetchStorageFailed = true;
-        this.prefetchLastError = String(error?.message || error);
-        this.prefetchLastFile = entry.file;
+  forgetMemory(url){
+    const previous=this.memory.get(url);
+    if(previous){this.memoryBytes-=previous.byteLength;this.memory.delete(url);}
+  }
+
+  rememberMemory(url,bytes){
+    this.forgetMemory(url);
+    const limit=8*1024*1024;
+    if(bytes.byteLength>limit)return;
+    this.memory.set(url,bytes);this.memoryBytes+=bytes.byteLength;
+    while(this.memory.size>24||this.memoryBytes>limit)this.forgetMemory(this.memory.keys().next().value);
+  }
+
+  async loadClip(entry, url) {
+    const result=(bytes,persisted,storageError=null)=>({blob:new Blob([bytes],{type:'audio/mp4'}),persisted,storageError});
+    // Revalidate persisted bytes. An eviction or corruption discovered by
+    // playback also invalidates the earlier prefetch completion claim.
+    let cached=null;
+    try{
+      cached=await this.cache?.match(url);
+      if(cached){
+        const bytes=await cached.arrayBuffer();
+        if(await this.valid(bytes,entry)){this.forgetMemory(url);return result(bytes,true);}
+        await this.cache?.delete(url).catch(()=>{});
       }
-      else console.warn('音声を保存できませんでした。今回の再生は続行します。', error);
+    }catch{}
+    if(this.prefetchVerifiedUrls.delete(url))this.prefetchComplete=false;
+    let bytes=this.memory.get(url);
+    if(bytes && !await this.valid(bytes,entry)){this.forgetMemory(url);bytes=null;}
+    if(!bytes)bytes=await this.fetchVerifiedClip(entry,url);
+    if(this.cache){
+      try{
+        await this.cache.put(url,new Response(bytes,{headers:{'Content-Type':'audio/mp4'}}));
+        this.forgetMemory(url);
+        return result(bytes,true);
+      }catch(error){
+        this.rememberMemory(url,bytes);
+        console.warn('音声を保存できませんでした。今回の再生は続行します。',error);
+        return result(bytes,false,String(error?.message||error));
+      }
     }
-    return new Blob([bytes], {type: 'audio/mp4'});
+    this.rememberMemory(url,bytes);
+    return result(bytes,false,'CacheStorage unavailable');
   }
 
   /** Bounded retries for transient network failures and truncated/corrupted AAC. */
@@ -197,10 +222,12 @@ export class PrerecordedVoiceBank {
           try {
             // Successful files from this worker's prior pass need no repeat
             // fetch or SHA verification just because one other clip failed.
-            if (!this.prefetchVerifiedUrls.has(url)) {
-              await this.clip(entry, {background: true});
-            }
-            if (this.prefetchStorageFailed) {
+            const outcome=this.prefetchVerifiedUrls.has(url)
+              ? {persisted:true} : await this.clipResult(entry);
+            if (!outcome.persisted) {
+              this.prefetchStorageFailed=true;
+              this.prefetchLastError=outcome.storageError;
+              this.prefetchLastFile=entry.file;
               failed++;
               paused = true;
             } else {

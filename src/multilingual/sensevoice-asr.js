@@ -41,6 +41,13 @@ export async function createSenseVoiceKoreanAsr({onProgress=()=>{}}={}){
     pending.clear();
   };
   worker.onmessage=({data})=>{
+    if(closed)return;
+    // The verified classic Worker reports Emscripten onAbort with its init ID,
+    // even during a later decode. The WASM instance is unusable after abort.
+    // Handle this before looking up a request so all pending work settles.
+    if(data.type==='error'&&String(data.message||'').startsWith('SenseVoice WASM aborted: ')){
+      close(data.message);return;
+    }
     if(data.type==='diagnostic'){onProgress({stage:'diagnostic',language:'ko',message:data.message});return;}
     const task=pending.get(data.id);if(!task)return;
     pending.delete(data.id);clearTimeout(task.timer);

@@ -49,6 +49,22 @@ function openDb() {
   return dbPromise;
 }
 
+// A saved offset must describe a contiguous prefix, not a sum of arbitrary
+// chunks. Old builds could advance metadata after a failed write.
+export function validateDownloadPrefix(meta,chunks) {
+  if (!meta || !Array.isArray(chunks) || !chunks.length) return null;
+  const ordered=[...chunks].sort((a,b)=>a.index-b.index);
+  let downloaded=0;
+  for (const [index,chunk] of ordered.entries()) {
+    if(chunk.index!==index || chunk.url!==meta.url || !Number.isSafeInteger(chunk.bytes) ||
+      chunk.bytes<=0 || chunk.data?.byteLength!==chunk.bytes)return null;
+    downloaded+=chunk.bytes;
+  }
+  if(!Number.isSafeInteger(downloaded) || meta.downloaded!==downloaded ||
+    meta.nextIndex!==ordered.length || (meta.total>0&&downloaded>meta.total))return null;
+  return {meta:{...meta},chunks:ordered};
+}
+
 async function loadPartial(url) {
   const db = await openDb().catch(() => null);
   if (!db) return null;
@@ -57,14 +73,8 @@ async function loadPartial(url) {
   const index = tx.objectStore(CHUNK_STORE).index('url');
   const chunks = await requestResult(index.getAll(IDBKeyRange.only(url))).catch(() => []);
   await transactionDone(tx).catch(() => {});
-  if (!meta || !chunks?.length) return null;
-  chunks.sort((a, b) => a.index - b.index);
-  const downloaded = chunks.reduce((sum, item) => sum + Number(item.bytes || item.data?.byteLength || 0), 0);
-  if (!downloaded) return null;
-  return {
-    meta: { ...meta, downloaded, nextIndex: chunks.length },
-    chunks,
-  };
+  if (!meta && !chunks?.length) return null;
+  return validateDownloadPrefix(meta,chunks) || {invalid:true};
 }
 
 async function persistChunk(url, index, data, meta) {
@@ -84,18 +94,19 @@ async function persistChunk(url, index, data, meta) {
 
 export async function clearResumableDownload(url) {
   const db = await openDb().catch(() => null);
-  if (!db) return;
+  if (!db) return false;
   const readTx = db.transaction(CHUNK_STORE, 'readonly');
   const keys = await requestResult(
     readTx.objectStore(CHUNK_STORE).index('url').getAllKeys(IDBKeyRange.only(url))
-  ).catch(() => []);
-  await transactionDone(readTx).catch(() => {});
+  );
+  await transactionDone(readTx);
 
   const tx = db.transaction([META_STORE, CHUNK_STORE], 'readwrite');
   tx.objectStore(META_STORE).delete(url);
   const chunks = tx.objectStore(CHUNK_STORE);
   for (const key of keys) chunks.delete(key);
-  await transactionDone(tx).catch(() => {});
+  await transactionDone(tx);
+  return true;
 }
 
 function parseTotal(response, offset) {
@@ -138,7 +149,7 @@ function announceBackgroundDownload(url, background) {
 
   try {
     if (typeof document === 'undefined' && typeof self?.postMessage === 'function') {
-      self.postMessage({ type: 'background-download-url', ...message });
+      self.postMessage({ ...message, type: 'background-download-url' });
     }
   } catch {}
 }
@@ -164,7 +175,12 @@ export async function downloadResumable(url, options = {}) {
   const background = options.background;
   announceBackgroundDownload(url, background);
 
-  let partial = await loadPartial(url).catch(() => null);
+  let partial = await loadPartial(url).catch(() => ({invalid:true}));
+  let canPersist=true;
+  if(partial?.invalid){
+    canPersist=await clearResumableDownload(url).catch(()=>false);
+    partial=null;
+  }
   let existingChunks = partial?.chunks?.map(item => item.data) || [];
   let meta = partial?.meta || {
     url,
@@ -179,21 +195,27 @@ export async function downloadResumable(url, options = {}) {
   let resumed = offset > 0;
 
   let response = await fetchNetwork(url, offset);
-  if (!response.ok) {
+  // 416 means the stored range is no longer usable (including a full
+  // partial left by an interrupted final verification). Retry from zero.
+  if (!response.ok && !(offset>0 && response.status===416)) {
     throw new Error(`HTTP ${response.status} fetching ${url}`);
   }
 
   const serverEtag = response.headers.get('etag') || '';
   const serverLastModified = response.headers.get('last-modified') || '';
 
-  const rangeAccepted = offset > 0 && response.status === 206;
+  const range=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range')||'');
+  const rangeAccepted = offset > 0 && response.status === 206 && range &&
+    Number(range[1])===offset && Number(range[2])>=offset &&
+    Number(range[2])===Number(range[3])-1 &&
+    (!meta.total || Number(range[3])===meta.total);
   const validatorChanged =
     offset > 0 &&
     ((meta.etag && serverEtag && meta.etag !== serverEtag) ||
       (meta.lastModified && serverLastModified && meta.lastModified !== serverLastModified));
 
   if (offset > 0 && (!rangeAccepted || validatorChanged)) {
-    await clearResumableDownload(url).catch(() => {});
+    canPersist=await clearResumableDownload(url).catch(()=>false);
     existingChunks = [];
     offset = 0;
     resumed = false;
@@ -207,10 +229,12 @@ export async function downloadResumable(url, options = {}) {
       updatedAt: Date.now(),
     };
     if (response.status !== 200 || validatorChanged) {
+      try { await response.body?.cancel?.(); } catch {}
       response = await fetch(url, { mode: 'cors', cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${url}`);
     }
   }
+  if(offset===0 && response.status!==200)throw Error(`Unexpected HTTP ${response.status} for full download`);
 
   const total = parseTotal(response, offset);
   meta.etag = response.headers.get('etag') || meta.etag || '';
@@ -229,10 +253,14 @@ export async function downloadResumable(url, options = {}) {
     if (!pendingBytes) return;
     const data = mergeBuffers(pending, pendingBytes);
     const index = Number(meta.nextIndex || 0);
-    meta.nextIndex = index + 1;
-    meta.downloaded = Number(meta.downloaded || 0) + data.byteLength;
-    meta.updatedAt = Date.now();
-    await persistChunk(url, index, data, meta).catch(() => false);
+    const nextMeta={...meta,nextIndex:index+1,
+      downloaded:Number(meta.downloaded||0)+data.byteLength,updatedAt:Date.now()};
+    // Once a chunk cannot be saved, retain only the verified persisted prefix.
+    // Continue in memory, but never write later chunks after a hole.
+    if(canPersist){
+      if(await persistChunk(url,index,data,nextMeta).catch(()=>false))meta=nextMeta;
+      else canPersist=false;
+    }
     existingChunks.push(data);
     pending = [];
     pendingBytes = 0;
@@ -275,7 +303,7 @@ export async function downloadResumable(url, options = {}) {
   const buffer = mergeBuffers(existingChunks, completedBytes);
   onProgress?.(completedBytes, meta.total || completedBytes, {
     resumed,
-    persisted: completedBytes,
+    persisted: Number(meta.downloaded || 0),
     complete: true,
   });
   return { buffer, resumed, networkLoaded };

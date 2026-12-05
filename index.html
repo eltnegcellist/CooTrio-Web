@@ -634,11 +634,11 @@
           </label>
           <label class="toggle-line">
             <span>みつことば利用中は画面をスリープさせない</span>
-            <span class="switch"><input id="keepAwake" type="checkbox" checked /><span></span>
+            <span class="switch"><input id="keepAwake" type="checkbox" checked /><span></span></span>
           </label>
           <label class="toggle-line">
             <span>実験：英語再生中もマイクを保持する</span>
-            <span class="switch"><input id="keepMicrophone" type="checkbox" aria-label="実験：英語再生中もマイクを保持する" /><span></span>
+            <span class="switch"><input id="keepMicrophone" type="checkbox" aria-label="実験：英語再生中もマイクを保持する" /><span></span></span>
           </label>
           <p class="small muted">実験中はEmmaの声が小さくなる場合があります。設定は次の英語返答から反映されます。画面オフを試す場合は「画面をスリープさせない」をオフにするか、手動でロックしてください。</p>
           <p id="microphoneContinuityStatus" class="small muted" role="status" aria-live="polite">通常方式：音声再生時にマイクを再取得します。</p>
@@ -765,7 +765,7 @@
           <a id="whyTopicLink" class="why-more-link" href="./topic-guide.html" target="_blank" rel="noopener">
             <span id="whyTopicLabel">話題と話しかけ方の判定</span><span aria-hidden="true">›</span>
           </a>
-          <button id="whyVisualCueLink" type="button" class="why-more-link">
+          <button id="whyVisualCueLink" type="button" class="why-more-link hidden" hidden>
             <span id="whyVisualCueLabel">ビジュアルキューについて</span><span aria-hidden="true">›</span>
           </button>
         </nav>
@@ -820,7 +820,7 @@
 
         <article class="card">
           <h2>7. 画面を見せたくない家庭では</h2>
-          <p>画面を見ることは必須ではありません。たとえばスマートフォンをぬいぐるみの後ろなどに置き、AIキャラクターの声だけがそこから聞こえるようにして、親・赤ちゃん・AIの3者のやり取りを作る使い方もできます。AIの初期名はEmmaですが、ぬいぐるみに合わせて設定から変更できます。</p>
+          <p>画面を見ることは必須ではありません。たとえばスマートフォンをぬいぐるみの後ろなどに置き、AIキャラクターの声だけがそこから聞こえるようにして、親・赤ちゃん・AIの3者のやり取りを作る使い方もできます。AIキャラクターの名前はEmmaです。</p>
           <p class="muted">安全のため、端末は布やぬいぐるみで覆わず放熱できる場所に置いてください。充電中の端末をぬいぐるみの下へ入れたり、赤ちゃんの寝床や手の届く場所へ置いたりしないでください。</p>
         </article>
 
@@ -888,6 +888,6 @@
     </div>
   </main>
 
-  <script type="module" src="./src/app.js?v=20261129-asr-labels-r2"></script>
+  <script type="module" src="./src/app.js?v=20261205-continuation-reply"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // Install a complete new generation before replacing an existing active shell.
 // The fallback below can only read the currently activated, complete cache.
-const CACHE='cootrio-web-shell-public-v1.3.1';
+const CACHE='cootrio-web-shell-public-v1.3.2';
 const SHELL=['./src/settings-sharing.js','./src/multilingual/additional-translations.js','./src/multilingual/additional-about.js','./src/multilingual/why-page.js','./src/visual-cue-settings.js','./src/visual-cue-controller.js','./src/visual-cue-catalog.js','./src/emma-background-cues.js','./src/multilingual/confirmation.js','./src/multilingual/operational-messages.js','./src/multilingual/core.js','./src/multilingual/performance.js','./src/multilingual/performance-controls.js','./src/multilingual/translations.js','./src/multilingual/ui.js','./src/settings-choice-buttons.js','./src/multilingual/about-page.js','./src/multilingual/client.js','./src/multilingual/worker.js','./src/multilingual/assets.js','./src/multilingual/assets.json','./src/multilingual/semantic-client.js','./src/multilingual/specialist-asr.js','./src/multilingual/vosk-asr.js','./src/multilingual/vosk-models.js','./src/multilingual/vosk-archive.js','./src/multilingual/vosk-archive-worker.js','./src/multilingual/sensevoice-asr.js','./src/multilingual/sensevoice-worker.js','./src/multilingual/pengcheng-asr.js','./src/multilingual/pengcheng-worker.js','./src/prerecorded-voice.js?v=20261021-audio-recovery-v2','./src/prerecorded-voice.js','./assets/voice-1202/manifest.json','./src/semantic/panel.js','./src/semantic/controller.js','./src/semantic/core.js','./src/semantic/client.js','./src/semantic/worker.js','./src/semantic/download.js', './src/semantic/tokenize.js','./src/semantic-assets-manifest.json','./src/conversation-history.js','./src/feature-screens.js','./src/app-navigation.js','./shared/play-topics.json','./','./index.html','./topic-guide.html','./src/multilingual/topic-guide.js','./src/multilingual/topic-guide-examples.js','./reset.html','./styles.css','./manifest.webmanifest','./manifest.intl.webmanifest','./icons/mitsukotoba-baby-abc-v2-192.png','./assets/mitsukotoba-parent.png','./assets/mitsukotoba-baby.png','./assets/mitsukotoba-ai.png','./assets/emma-face/emma-face-idle-open.svg','./assets/emma-face/emma-face-idle-half.svg','./assets/emma-face/emma-face-idle-closed.svg','./assets/emma-face/emma-face-talk-small.svg','./assets/emma-face/emma-face-talk-medium.svg','./assets/emma-face/emma-face-talk-large.svg','./assets/emma-face/emma-face-talk-small-half.svg','./assets/emma-face/emma-face-talk-small-closed.svg','./assets/emma-face/emma-face-talk-medium-half.svg','./assets/emma-face/emma-face-talk-medium-closed.svg','./assets/emma-face/emma-face-talk-large-half.svg','./assets/emma-face/emma-face-talk-large-closed.svg','./src/resume-greeting.js','./src/app.js','./src/microphone-continuity.js','./src/asr-worker.js','./src/moonshine-keyterm-bias.js','./src/asr-client.js','./src/turn-revisions.js','./src/emma-color-palettes.js','./src/resumable-download.js','./src/moonshine-module.js','./src/audio-capture.js','./src/silero-capture.js','./src/silero-endpoint.js','./src/silero-worker.js','./src/lite-response-engine.js','./src/interaction/diagnostics.js','./src/interaction/diversity.js','./src/interaction/frequent-replies.js','./src/interaction/supplemental-replies.js','./src/interaction/ruri-routing.js','./src/interaction/response.js','./src/lite-topic-matcher.js','./src/lite-phonetic-scene-matcher.js','./src/tts-worker.js','./worklets/pcm-capture-worklet.js'];
 // Complete the transitive static ES module graph of src/app.js. These imports
 // must survive a first-visit offline restart even before an online reload has
@@ -10,12 +10,15 @@ SHELL.push('./src/reply-display-hint.js','./src/vendor/moonshine/asset-downloade
   './src/multilingual/acft-client.js','./src/multilingual/acft-window-policy.js',
   './src/multilingual/developer-translations.js');
 SHELL.push('./src/multilingual/local-semantic-assets.js');
+// The existing single-file ACFT runtime is small enough to ship offline.
+// Its loader checks SRI; the imported 264 MB model stays opt-in.
+SHELL.push('./multilingual-assets/runtime/acft-whispercpp.js');
 SHELL.push('./src/black-screen-mode.js','./assets/mitsukotoba-ai.png?v=20260930-layout-r7',
   './assets/mitsukotoba-baby.png?v=20260930-layout-r7','./assets/mitsukotoba-parent.png?v=20260930-layout-r7');
 SHELL.push('./src/emma-voice-selection.js','./src/a3-voice-release.js',
   './src/prerecorded-voice.js?v=a3-v6','./src/tts-worker.js?v=a3-v6','./assets/voice-a3/manifest.json?v=4',
   './src/a3-voice-release.js?v=4','./src/feature-screens.js?v=a3-v7','./src/a3-sentence-excerpts.js?v=1');
-SHELL.push('./src/multilingual/ui.js?v=20261129-asr-labels','./src/app.js?v=20261129-asr-labels-r2',
+SHELL.push('./src/multilingual/ui.js?v=20261129-asr-labels','./src/app.js?v=20261205-continuation-reply',
   './src/multilingual/translations.js?v=20261129-asr-labels','./src/multilingual/additional-translations.js?v=20261129-asr-labels','./styles.css?v=conversation-aec3-r6',
   './src/emma-bgm.js?v=speex-bgm-r1','./src/audio-capture.js?v=speex-bgm-r1',
   './src/speex-echo-canceller.js','./src/vendor/speex-dsp/speex.wasm',
@@ -165,7 +168,7 @@ SHELL.push(
   "./assets/visual-cue/frequency-stills/revisions-20261108-front/come-closer-poster.webp"
 );
 
-SHELL.push('./assets/experimental-aec3/index.js','./assets/experimental-aec3/webrtc-audio-processing.wasm');
+SHELL.push(...["./assets/experimental-aec3/LICENSE", "./assets/experimental-aec3/THIRD-PARTY-NOTICES.md", "./assets/experimental-aec3/index.js", "./assets/experimental-aec3/webrtc-audio-processing.wasm"]);
 self.addEventListener('install',event=>event.waitUntil(
   caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())
 ));
@@ -176,8 +179,14 @@ self.addEventListener('activate',event=>event.waitUntil(
     .then(()=>self.clients.claim())
 ));
 
+function cacheableShellResponse(response) {
+  return Boolean(response?.ok && response.status!==206 && !response.redirected);
+}
+
 function withIsolationHeaders(response) {
-  if(!response) return response;
+  // Status 0 (opaque, opaque-redirect or error) cannot be reconstructed.
+  // Preserve the browser's redirect semantics, including Access redirects.
+  if(!response || response.status===0 || response.redirected) return response;
   const headers=new Headers(response.headers);
   headers.set('Cross-Origin-Opener-Policy','same-origin');
   headers.set('Cross-Origin-Embedder-Policy','require-corp');
@@ -204,6 +213,20 @@ self.addEventListener('fetch',event=>{
     return;
   }
 
+  // Only the exact manifest URLs in this installed shell may be served
+  // offline. Audio files remain owned by the verified voice bank.
+  // Network HTTP errors and Access redirects are not offline events.
+  if(['/assets/voice-1202/manifest.json','/assets/voice-a3/manifest.json'].some(path=>url.pathname.endsWith(path))){
+    event.respondWith(fetch(event.request).then(withIsolationHeaders).catch(async()=>{
+      try{
+        const cache=await caches.open(CACHE);
+        const response=await cache.match(event.request);
+        return cacheableShellResponse(response)?withIsolationHeaders(response):Response.error();
+      }catch{return Response.error();}
+    }));
+    return;
+  }
+
   // The voice worker owns a checksum-verified cache; avoid duplicate media storage.
   if(url.pathname.includes('/assets/voice-1202/') || url.pathname.includes('/assets/voice-a3/') ||
      url.pathname.includes('/assets/temperature-1202/')) {
@@ -217,6 +240,15 @@ self.addEventListener('fetch',event=>{
      url.pathname.includes('/src/vendor/sherpa-sensevoice-1.12.32/') ||
      url.pathname.includes('/src/vendor/sherpa-pengcheng-1.12.32-th/')) {
     event.respondWith(fetch(event.request).then(withIsolationHeaders));
+    return;
+  }
+
+  // ACFT's single-file runtime belongs to the current installed shell.
+  if(url.pathname.endsWith('/multilingual-assets/runtime/acft-whispercpp.js')){
+    event.respondWith(caches.open(CACHE).then(async cache=>{
+      const cached=await cache.match(event.request);
+      return cacheableShellResponse(cached)?withIsolationHeaders(cached):fetch(event.request).then(withIsolationHeaders);
+    }));
     return;
   }
 
@@ -240,7 +272,7 @@ self.addEventListener('fetch',event=>{
           // Fresh code wins whenever the network is available. An HTTP error
           // is never written into the previously complete offline shell.
           const response=await fetch(event.request,{cache:'no-store'});
-          if(!response.ok)return withIsolationHeaders(response);
+          if(!cacheableShellResponse(response))return withIsolationHeaders(response);
           const isolated=withIsolationHeaders(response);
           await cache.put(event.request,isolated.clone()).catch(error=>{
             console.warn('Shell response cache failed',url.pathname,error);
@@ -261,17 +293,27 @@ self.addEventListener('fetch',event=>{
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then(cached=>{
-      const network=fetch(event.request).then(response=>{
-        const isolated=withIsolationHeaders(response);
-        const copy=isolated.clone();
-        caches.open(CACHE).then(c=>c.put(event.request,copy));
-        return isolated;
-      }).catch(()=>cached ? withIsolationHeaders(cached) : Response.error());
-      return cached ? withIsolationHeaders(cached) : network;
-    })
-  );
+  // Use only the current shell generation for ordinary assets, and never
+  // promote an HTTP error, partial response or authentication redirect.
+  const cache=caches.open(CACHE).catch(()=>null);
+  const cached=cache.then(c=>c?.match(event.request)).catch(()=>null)
+    .then(response=>cacheableShellResponse(response)?response:null);
+  const network=fetch(event.request).then(response=>{
+    const copy=cacheableShellResponse(response)?response.clone():null;
+    const update=copy
+      ? cache.then(c=>c?.put(event.request,copy)).catch(error=>{
+          console.warn('Shell asset cache failed',url.pathname,error);
+        })
+      : Promise.resolve();
+    return {response,update};
+  }).catch(()=>({response:null,update:Promise.resolve()}));
+  // Keep the worker alive for the refresh even if cached content wins.
+  event.waitUntil(network.then(({update})=>update));
+  event.respondWith(cached.then(async response=>{
+    if(response)return withIsolationHeaders(response);
+    const fresh=(await network).response;
+    return fresh?withIsolationHeaders(fresh):Response.error();
+  }));
 });
 
 
@@ -360,24 +402,35 @@ self.addEventListener('message',event=>{
   }
 });
 
+// The tracked registration contains one request. Report cache availability
+// only after its full response has been written successfully. Model-specific
+// integrity checks remain the responsibility of the model loader.
 self.addEventListener('backgroundfetchsuccess',event=>{
   event.waitUntil((async()=>{
-    const meta=await loadBgMeta(event.registration.id);
-    if(!meta) return;
-    const records=await event.registration.matchAll();
-    const target=await caches.open(meta.cacheName);
-    for(const record of records){
-      try{
-        const response=await record.responseReady;
-        if(response?.ok) await target.put(meta.cacheKey,response.clone());
-      }catch(error){
-        console.warn('Background Fetch response cache failed',error);
-      }
-    }
-    await deleteBgMeta(meta.id);
-    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    for(const client of clients){
-      client.postMessage({type:'background-model-ready',url:meta.url});
+    try{
+      const meta=await loadBgMeta(event.registration.id);
+      if(!meta)return;
+      const records=await event.registration.matchAll();
+      if(records.length!==1||records[0].request.url!==new URL(meta.url).href)
+        throw Error('Unexpected background model response');
+      const response=await records[0].responseReady;
+      if(!response?.ok||response.status!==200)throw Error('Incomplete background model response');
+      const target=await caches.open(meta.cacheName);
+      await target.put(meta.cacheKey,response.clone());
+      await deleteBgMeta(meta.id);
+      const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+      for(const client of clients)client.postMessage({type:'background-model-ready',url:meta.url});
+    }catch(error){
+      // Keep the metadata for a later retry; never announce a failed write.
+      console.warn('Background Fetch response cache failed',error);
     }
   })());
+});
+self.addEventListener('backgroundfetchfail',event=>{
+  // Retain metadata for the next explicit continuation attempt.
+  event.waitUntil(Promise.resolve().then(()=>console.warn('Background Fetch failed',event.registration.id)));
+});
+self.addEventListener('backgroundfetchabort',event=>{
+  // Explicit cancellation must not restart the abandoned registration.
+  event.waitUntil(deleteBgMeta(event.registration.id).catch(error=>console.warn('Background Fetch cleanup failed',error)));
 });

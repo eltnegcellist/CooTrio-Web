@@ -3,7 +3,9 @@
 export const DIVERSITY_STORAGE_KEY = 'emma_ruri_reply_diversity_v1';
 const RECENT_LIMIT = 60;
 const PHRASE_LIMIT = 24;
-const MAX_CYCLES = 135;
+// 176 ordinary pair pools + 6 directional temperature pools in the current
+// catalog. Leave headroom while bounding saved state and runtime memory.
+const MAX_CYCLES = 256;
 
 function ngrams(text) {
   const words = (text.toLowerCase().match(/[a-z]+(?:['’][a-z]+)?/g) || []);
@@ -69,7 +71,12 @@ export class RuriReplyDiversity {
     if(topic && interaction && pair?.length) {
       const key=topic+'|'+interaction;
       const cycle=this.cycles[key]||{used:[],fallbackStep:0};
+      // Keep insertion order as recency, retaining frequently used cycles when
+      // an oversized legacy state or a future catalog exceeds the cap.
+      delete this.cycles[key];
       this.cycles[key]=cycle;
+      const keys=Object.keys(this.cycles);
+      if(keys.length>MAX_CYCLES)delete this.cycles[keys[0]];
       cycle.used=cycle.used.filter(i=>i<pair.length);
       if(cycle.used.length>=pair.length && cycle.fallbackStep<6) {
         const step=cycle.fallbackStep++;

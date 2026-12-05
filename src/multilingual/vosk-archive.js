@@ -30,33 +30,47 @@ function tarHeader(name,size,isDirectory=false){
   return header;
 }
 
+// Pinned official ZIP SHA is verified before parsing.
+export function readVoskZipDirectory(view){
+  const minimum=Math.max(0,view.byteLength-65557);
+  let end=view.byteLength-22;
+  for(;end>=minimum;end--){
+    if(view.getUint32(end,true)===0x06054b50 &&
+       end+22+view.getUint16(end+20,true)===view.byteLength)break;
+  }
+  if(end<minimum||view.getUint16(end+4,true)||view.getUint16(end+6,true))
+    throw Error('Unsupported Vosk ZIP directory');
+  const count=view.getUint16(end+10,true),size=view.getUint32(end+12,true),offset=view.getUint32(end+16,true);
+  if(count!==view.getUint16(end+8,true)||count===0xffff||offset+size!==end||count*46>size)
+    throw Error('Invalid Vosk ZIP directory bounds');
+  return {end,count,offset};
+}
+
 export async function convertOfficialVoskZip(locale,input){
   const spec=VOSK_MODELS[locale],zip=new Uint8Array(input);
   if(!spec||zip.length!==spec.zipBytes||await sha256(zip)!==spec.zipSha256)
     throw Error('Vosk official ZIP SHA-256/length mismatch');
   const view=new DataView(zip.buffer,zip.byteOffset,zip.byteLength);
-  let end=zip.length-22;
-  for(;end>=Math.max(0,zip.length-65557);end--){
-    if(view.getUint32(end,true)===0x06054b50)break;
-  }
-  if(end<0||view.getUint16(end+4,true)||view.getUint16(end+6,true))throw Error('Unsupported Vosk ZIP directory');
-  const count=view.getUint16(end+10,true),prefix=spec.name.replace('.tar.gz','')+'/';
-  let cursor=view.getUint32(end+16,true),tarSize=0;
+  const {end,count,offset:dirOffset}=readVoskZipDirectory(view);
+  const prefix=spec.name.replace('.tar.gz','')+'/';
+  let cursor=dirOffset,tarSize=0;
   const chunks=[],directories=new Set();
   const append=bytes=>{chunks.push(bytes);tarSize+=bytes.length;};
   for(let index=0;index<count;index++){
-    if(view.getUint32(cursor,true)!==0x02014b50)throw Error('Invalid Vosk ZIP entry');
+    if(cursor+46>end||view.getUint32(cursor,true)!==0x02014b50)throw Error('Invalid Vosk ZIP entry');
     const flags=view.getUint16(cursor+8,true),method=view.getUint16(cursor+10,true);
     const compressed=view.getUint32(cursor+20,true),size=view.getUint32(cursor+24,true);
     const nameLength=view.getUint16(cursor+28,true),extra=view.getUint16(cursor+30,true),comment=view.getUint16(cursor+32,true);
+    if(cursor+46+nameLength+extra+comment>end)throw Error('Invalid Vosk ZIP entry bounds');
     const name=new TextDecoder('utf-8',{fatal:true}).decode(zip.subarray(cursor+46,cursor+46+nameLength));
     const mode=view.getUint32(cursor+38,true)>>>16,local=view.getUint32(cursor+42,true);
     cursor+=46+nameLength+extra+comment;
     if(!name.startsWith(prefix)||name.includes('..')||name.includes('\\')||flags&1||(mode&0o170000)===0o120000)
       throw Error('Unsafe Vosk ZIP path or entry');
     if(name.endsWith('/'))continue;
-    if(size>spec.tarBytes||view.getUint32(local,true)!==0x04034b50)throw Error('Invalid Vosk ZIP file');
+    if(size>spec.tarBytes||local+30>dirOffset||view.getUint32(local,true)!==0x04034b50)throw Error('Invalid Vosk ZIP file');
     const start=local+30+view.getUint16(local+26,true)+view.getUint16(local+28,true);
+    if(start+compressed>dirOffset)throw Error('Invalid Vosk ZIP file bounds');
     const packed=zip.subarray(start,start+compressed);
     const data=method===0?packed:method===8?await streamBytes(
       new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw')),size):null;
@@ -69,6 +83,7 @@ export async function convertOfficialVoskZip(locale,input){
     append(tarHeader(path,size));append(data);
     if(size%512)append(new Uint8Array(512-size%512));
   }
+  if(cursor!==end)throw Error('Invalid Vosk ZIP directory length');
   // Python tarfile pads the two end blocks to its 10240-byte record boundary.
   append(new Uint8Array(Math.ceil((tarSize+1024)/10240)*10240-tarSize));
   if(tarSize!==spec.tarBytes)throw Error('Vosk TAR length mismatch');

@@ -23,102 +23,81 @@
       const status=document.getElementById('status');
       const title=document.getElementById('title');
       const fullReset=new URLSearchParams(location.search).get('full')==='1';
-      const targetPath=new URL('./',location.href).pathname;
-
+      const scope=new URL('./',location.href).href;
+      const workerPath=new URL('service-worker.js',scope).pathname;
+      const failures=[];
+      async function attempt(label,fn){
+        try{await fn();}catch(error){failures.push(label);console.warn('Mitsukotoba reset:',label,error);}
+      }
       if(fullReset){
         title.textContent='みつことば Webを初期状態に戻しています';
-        status.textContent='設定とモデルキャッシュを整理しています…';
+        status.textContent='設定、履歴、保存音声とモデルキャッシュを整理しています…';
       }
-
-      const deleteDatabase=(name)=>new Promise(resolve=>{
-        try{
-          const request=indexedDB.deleteDatabase(name);
-          request.onsuccess=request.onerror=request.onblocked=()=>resolve();
-        }catch{resolve();}
+      const ownedCache=name=>name.startsWith('cootrio-web-shell-')||
+        (fullReset&&(
+          ['kitten-tts','moonshine-models-v1','mitsukotoba-multilingual-v1','mitsukotoba-background-model-meta-v1',
+           'cootrio-frequency-classifiers-v1','cootrio-fixed-vosk-official-20261025-v3'].includes(name)||
+          ['mitsukotoba-a3-strong-','mitsukotoba-qwen3-voice-','mitsukotoba-semantic-','mitsukotoba-silero-'].some(prefix=>name.startsWith(prefix))));
+      const ownedKey=key=>key&&(key.startsWith('emma_')||key.startsWith('emmaBaby')||
+        ['mitsukotoba_language_v1','mitsukotoba_language_mode_v2','mitsukotoba_whisper_threads_v1','mitsukotoba_whisper_language_mode_v1'].includes(key));
+      const deleteDatabase=name=>new Promise((resolve,reject)=>{
+        const request=indexedDB.deleteDatabase(name);
+        request.onsuccess=()=>resolve();
+        request.onerror=()=>reject(request.error||Error('Database deletion failed'));
+        request.onblocked=()=>reject(Error('Close other app tabs and retry'));
       });
 
-      try{
-        if('serviceWorker' in navigator){
-          const regs=await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs
-            .filter(reg=>new URL(reg.scope).pathname.startsWith(targetPath))
-            .map(reg=>reg.unregister()));
-        }
-
-        if('caches' in window){
-          const keys=await caches.keys();
-          const modelPatterns=[
-            targetPath,
-            'KittenML/kitten-tts',
-            'onnx-community/whisper-tiny',
-            'onnx-community/Supertonic-TTS-ONNX',
-            '/small-streaming-ja/',
-            '/voices/F3.bin'
-          ];
-
-          await Promise.all(keys.map(async key=>{
-            const isEmmaCache=
-              key.startsWith('cootrio-web-shell-') ||
-              (fullReset && (key.startsWith('mitsukotoba-qwen3-voice-') || key==='kitten-tts' || key==='moonshine-models-v1' || key==='mitsukotoba-multilingual-v1' || key==='mitsukotoba-background-model-meta-v1'));
-
-            if(isEmmaCache){
-              await caches.delete(key);
-              return;
-            }
-
-            if(fullReset){
-              try{
-                const cache=await caches.open(key);
-                const requests=await cache.keys();
-                await Promise.all(requests
-                  .filter(request=>modelPatterns.some(pattern=>request.url.includes(pattern)))
-                  .map(request=>cache.delete(request)));
-              }catch{}
-            }
-          }));
-        }
-
-        if(fullReset){
-          for(let i=localStorage.length-1;i>=0;i--){
-            const key=localStorage.key(i);
-            if(key && (key.startsWith('emma_') || key.startsWith('emmaBaby'))){
-              localStorage.removeItem(key);
+      await attempt('service worker',async()=>{
+        if(!('serviceWorker' in navigator))return;
+        const regs=await navigator.serviceWorker.getRegistrations();
+        for(const reg of regs){
+          if(reg.scope!==scope)continue;
+          const workers=[reg.active,reg.waiting,reg.installing].filter(Boolean);
+          if(!workers.length||!workers.every(worker=>{
+            const url=new URL(worker.scriptURL);
+            return url.origin===location.origin&&url.pathname===workerPath;
+          }))continue;
+          // Cancel registered background downloads before removing the owner.
+          if(fullReset&&reg.backgroundFetch){
+            for(const id of await reg.backgroundFetch.getIds()){
+              const task=await reg.backgroundFetch.get(id);
+              if(task)await task.abort();
             }
           }
-          for(let i=sessionStorage.length-1;i>=0;i--){
-            const key=sessionStorage.key(i);
-            if(key && key.startsWith('emma_')) sessionStorage.removeItem(key);
-          }
-
-          // The new split-file ONNX store must also be cleared on browsers
-          // that do not implement indexedDB.databases().
-          await deleteDatabase('mitsukotoba-multilingual-chunks-v1');
-          if(typeof indexedDB!=='undefined' && typeof indexedDB.databases==='function'){
-            const databases=await indexedDB.databases().catch(()=>[]);
-            await Promise.all(
-              databases
-                .map(db=>db?.name)
-                .filter(name=>name && /emma|moonshine|kitten|mitsukotoba/i.test(name))
-                .map(deleteDatabase)
-            );
-          }
-
-          status.textContent='初期化できました。初回画面を開きます…';
-        }else{
-          sessionStorage.removeItem('emma_coi_reload_count');
-          status.textContent='更新できました。最新版を開きます…';
+          if(!await reg.unregister())throw Error('Service worker unregister failed');
         }
-      }catch(error){
-        console.warn('Mitsukotoba reset:',error);
-        status.textContent=fullReset
-          ? '初期化処理を続けます…'
-          : '更新処理を続けます…';
+      });
+      await attempt('cache',async()=>{
+        if(!('caches' in window))return;
+        for(const name of await caches.keys()){
+          if(ownedCache(name))await attempt('cache '+name,()=>caches.delete(name));
+        }
+      });
+      if(fullReset){
+        for(const name of ['localStorage','sessionStorage'])await attempt(name,()=>{
+          const store=window[name];
+          for(let i=store.length-1;i>=0;i--){
+            const key=store.key(i);
+            if(ownedKey(key))store.removeItem(key);
+          }
+        });
+        if(typeof indexedDB!=='undefined'){
+          // Explicit known stores: browsers without databases() behave the
+          // same as browsers with it. Never scan names with a broad regex.
+          for(const name of ['mitsukotoba-multilingual-chunks-v1','mitsukotoba-resumable-downloads-v1',
+            'mitsukotoba-conversation-history','mitsukotoba-conversation-history-visual-cue-trial'])
+            await attempt('database '+name,()=>deleteDatabase(name));
+        }
+      }else{
+        await attempt('reload counter',()=>sessionStorage.removeItem('emma_coi_reload_count'));
       }
-
-      const suffix=fullReset
-        ? `?reset=${Date.now()}`
-        : `?refresh=${Date.now()}`;
-      location.replace('./'+suffix);
+      if(failures.length){
+        title.textContent=fullReset?'初期化が完了していません':'更新が完了していません';
+        status.textContent='他の「みつことば」のタブを閉じ、ブラウザの保存設定を確認してから、このページを再読み込みしてください。';
+        return;
+      }
+      status.textContent=fullReset?'初期化できました。初回画面を開きます…':'更新できました。最新版を開きます…';
+      location.replace('./'+(fullReset?'?reset=':'?refresh=')+Date.now());
     })();
   </script>
 </body>

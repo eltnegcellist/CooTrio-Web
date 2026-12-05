@@ -35,6 +35,7 @@ function chooseBoundary(samples,from){
 export function planAdaptiveWindows(samples){
   if(!(samples instanceof Float32Array)||!samples.length)throw Error('Expected non-empty Float32Array at 16kHz');
   if(samples.length>MAX_UTTERANCE_SAMPLES)throw Error('Utterance longer than 90 seconds');
+  if(samples.some(value=>!Number.isFinite(value)))throw Error('Expected finite mono 16kHz PCM');
   const count=samples.length;
   const single=windowSecondsForSamples(count);
   if(single)return [{start:0,end:count,windowSeconds:single}];
@@ -67,9 +68,20 @@ export function mergeSegmentTexts(texts){
     // Deduplicate verbatim suffix/prefix across 250ms overlaps, with a minimum
     // of 3 characters to avoid erasing short particles or single characters.
     const lower=merged.normalize('NFKC').toLowerCase(),right=next.normalize('NFKC').toLowerCase();
-    let match=0;
-    for(let n=Math.min(32,lower.length,right.length);n>=3;n--){
-      if(lower.slice(-n)===right.slice(0,n)){match=n;break;}
+    let match=0,best=0;
+    // Slice only at an original grapheme boundary. A normalized character
+    // count is not a valid offset into the original transcript.
+    if(typeof Intl.Segmenter==='function'){
+      const segments=new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(next);
+      for(const {segment,index} of segments){
+        const end=index+segment.length;
+        const prefix=next.slice(0,end).normalize('NFKC').toLowerCase();
+        const count=Array.from(prefix).length;
+        if(count>32)break;
+        if(count>=3&&count>=best&&right.startsWith(prefix)&&lower.endsWith(prefix)){
+          match=end;best=count;
+        }
+      }
     }
     if(match){merged+=next.slice(match);continue;}
     const cjk=/[\u3040-\u30ff\u3400-\u9fff\uff66-\uff9f]/u;

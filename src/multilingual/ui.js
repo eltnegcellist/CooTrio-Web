@@ -46,7 +46,9 @@ export function installLanguageUI({document=globalThis.document,storage=globalTh
   const progressFill=document.createElement('div');progressFill.className='language-download-fill';
   progressTrack.append(progressFill);progressPanel.append(progressTitle,progressHint,progressTrack);
   function setStatus(key,{loaded,total,phase:nextPhase}={}){
-    if(nextPhase)phase=nextPhase;
+    // A standalone status is not a continuation of an earlier download.
+    // Progress events and locale reapplication pass their phase explicitly.
+    phase=nextPhase||'idle';
     status.dataset.message=key;status.dataset.loaded=loaded??'';status.dataset.total=total??'';
     const known=Number.isFinite(Number(total))&&Number(total)>0;
     status.textContent=translate(key,language)+(known?` ${(Number(loaded||0)/1e6).toFixed(1)} / ${(Number(total)/1e6).toFixed(1)} MB`:'');
@@ -131,11 +133,6 @@ export function installLanguageUI({document=globalThis.document,storage=globalTh
   voskArchiveInput.accept='.tar.gz,application/gzip';
   voskArchiveInput.setAttribute('aria-label','Vosk Small offline model archive');
   voskArchiveControl.append(voskArchiveTitle,voskArchiveInput);
-  const voskModelDownload=document.createElement('a');
-  voskModelDownload.href='https://github.com/eltnegcellist/CooTrio-Web#models';
-  voskModelDownload.target='_blank';voskModelDownload.rel='noopener noreferrer';
-  voskModelDownload.textContent='Get checked Vosk browser models (Actions → successful run → artifact ZIP → select .tar.gz)';
-  voskArchiveControl.append(voskModelDownload);
   document.querySelector('#developerTools')?.append(voskArchiveControl);
   voskArchiveInput.addEventListener('change',()=>{
     const file=voskArchiveInput.files?.[0];
@@ -246,6 +243,7 @@ export function installLanguageUI({document=globalThis.document,storage=globalTh
       const el=document.getElementById(id);if(el)el.hidden=language!=='ja';
     }
     walk(document.body);
+    document.querySelectorAll('select.choice-select-enhanced').forEach(syncChoiceButtons);
     if(status.dataset.message)setStatus(status.dataset.message,{loaded:Number(status.dataset.loaded),total:Number(status.dataset.total),phase});
   }
   const observer=new MutationObserver(records=>{

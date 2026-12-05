@@ -52,11 +52,21 @@ self.onmessage=({data})=>{
       // The C++ patch only applies the real Thai decoder SOS during Decode(),
       // not when JS supplies an option. Require observed token 8 afterwards.
       stream.setOption('pengcheng_langtag','<TH>');
-      stream.acceptWaveform(16000,audio);stream.inputFinished();
+      stream.acceptWaveform(16000,audio);
+      // Flush the last streaming chunk, including sub-chunk utterances.
+      stream.acceptWaveform(16000,new Float32Array(8000));
+      stream.inputFinished();
       let iterations=0;
       while(recognizer.isReady(stream)){
         if(++iterations>100000)throw Error('PengChengStarling decoding did not terminate');
         recognizer.decode(stream);
+      }
+      // No actual Decode means no Thai SOS was applied. Return no recognition
+      // rather than reporting a fatal model error; never invent token evidence.
+      if(iterations===0){
+        post({type:'result',id:data.id,text:'',language:'th',observedTag:'',decodeSteps:0,
+          elapsedMs:Math.round(performance.now()-started),wasmMemoryBytes:runtime.HEAPU8.buffer.byteLength});
+        return;
       }
       const observedTag=stream.getOption('pengcheng_langtag_applied');
       if(observedTag!=='8')throw Error('PengChengStarling Thai SOS not applied in real decoder: '+observedTag);
