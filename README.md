@@ -24,6 +24,8 @@ The app path differs from the old site. You may need to download models again, g
 
 ### Releases
 
+v1.3.3 shows Emma sleeping before and after conversation, simplifies the welcome headline, and displays the version at the bottom of Settings.
+
 v1.3.2 improves conversation continuity, recorded playback, offline startup, and multilingual display.
 
 v1.3.1 uses plain speech-recognition labels during setup and downloads.
@@ -57,6 +59,8 @@ Ruriモデルは[既存のruri_int8](https://github.com/eltnegcellist/ruri_int8)
 旧サイトとはアプリのパスが異なります。モデルの再取得、マイクの再許可、PWAの再インストールが必要になる場合があります。旧サイトの保存状態の引き継ぎは保証しません。
 
 ### リリース
+
+v1.3.3では、呼びかけの開始前・停止後にEmmaが眠る表示を追加し、初回画面の英語見出しを簡潔にしました。設定の末尾でバージョンを確認できます。
 
 v1.3.2では、会話の継続、収録音声の再生、オフライン起動、多言語表示を改善しました。
 

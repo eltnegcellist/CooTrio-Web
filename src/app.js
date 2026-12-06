@@ -54,7 +54,7 @@ const ui = {
   filledPalette:$('filledPalette'), filledPaletteRow:$('filledPaletteRow'), softPalette:$('softPalette'), softPaletteRow:$('softPaletteRow'), colorMode:$('colorMode'), vividPalette:$('vividPalette'), vividPaletteRow:$('vividPaletteRow'), colorModeDescription:$('colorModeDescription'), gradientDescription:$('gradientDescription'),
   keepAwake:$('keepAwake'), keepMicrophone:$('keepMicrophone'), microphoneContinuityStatus:$('microphoneContinuityStatus'), asrModel:$('asrModel'), asrModelStatus:$('asrModelStatus'), runtimeBackend:$('runtimeBackend'),
   storageProtectionStatus:$('storageProtectionStatus'), modelCacheStatus:$('modelCacheStatus'), modelCacheHistoryStatus:$('modelCacheHistoryStatus'),
-  developerUnlockTrigger:$('developerUnlockTrigger'), webBuild:$('webBuild'), developerTools:$('developerTools'), fullResetButton:$('fullResetButton'),
+  developerUnlockTrigger:$('developerUnlockTrigger'), appVersion:$('webBuild'), developerTools:$('developerTools'), fullResetButton:$('fullResetButton'),
   webTimingDiagnostics:$('webTimingDiagnostics'), copyDiagnosticsButton:$('copyDiagnosticsButton'),
   downloadDiagnosticsButton:$('downloadDiagnosticsButton'), clearDiagnosticsButton:$('clearDiagnosticsButton'),
   diagnosticsStatus:$('diagnosticsStatus'),
@@ -64,7 +64,9 @@ const ui = {
 };
 
 const CURRENT_SETUP_REVISION = 'moonshine-streaming-qwen3-prerecorded-1202-v11';
-const WEB_BUILD = '20261109-public-v1.3.2';
+const WEB_BUILD = '20261109-public-v1.3.3';
+const DEVELOPMENT_VERSION = 'v1.3.3';
+const PUBLIC_BUILD_PREFIX = '20261109-public-';
 
 const STORAGE = {
   setupRevision:'emma_web_setup_revision',
@@ -401,9 +403,18 @@ function initUi() {
   initVisualCues();
   initLanguages();
   blackScreen.bind(document.getElementById('blackScreenEnabled'));
-  if(ui.webBuild){
-    const build=document.createElement('bdi');build.dir='ltr';build.dataset.noI18n='';build.textContent=WEB_BUILD;
-    ui.webBuild.replaceChildren(document.createTextNode('Web build: '),build);
+  if(ui.appVersion){
+    const version=ui.appVersion.querySelector('bdi');
+    if(version){
+      version.textContent=WEB_BUILD.startsWith(PUBLIC_BUILD_PREFIX)
+        ? WEB_BUILD.slice(PUBLIC_BUILD_PREFIX.length)
+        : DEVELOPMENT_VERSION;
+    }else{
+      // Existing Visual Cue trial documents still show their diagnostic build.
+      const build=document.createElement('bdi');
+      build.dir='ltr';build.dataset.noI18n='';build.textContent=WEB_BUILD;
+      ui.appVersion.replaceChildren(document.createTextNode('Web build: '),build);
+    }
   }
   whisperPerformanceControls=installWhisperPerformanceControls({
     storage:appLocal,
@@ -498,6 +509,10 @@ function initUi() {
   renderModelCacheHistoryStatus();
 
   startAvatarBlinkLoop();
+  if(!ui.aiAvatarFace?.querySelector('[data-avatar-frame="emma-face-sleep.svg"]')){
+    // An older document supplies the initial status before setState runs.
+    ui.statusTitle.textContent=languageUI.translate('呼びかけを始められます');
+  }
 
   if(VISUAL_CUE_TRIAL){
     showScreen('home',{autoStart:false});
@@ -2610,6 +2625,7 @@ async function playBlob(blob,requestId) {
 }
 
 function avatarFrameName() {
+  if(!running && avatarVisualState==='idle') return 'emma-face-sleep.svg';
   const blink=avatarBlinkFrame;
   if(avatarVisualState==='speaking'){
     if(blink==='half') return `emma-face-talk-${avatarMouthLevel}-half.svg`;
@@ -2624,9 +2640,11 @@ function avatarFrameName() {
 function renderAvatarFrame(){
   if(!ui.aiAvatarFace) return;
   const next=avatarFrameName();
-  // Switch complete frames; palette variables now inherit into the inline SVGs.
-  for(const frame of [...ui.aiAvatarFace.querySelectorAll('[data-avatar-frame]'), ...(document.querySelectorAll?.('.play-avatar [data-avatar-frame]') || [])]){
-    frame.classList.toggle('hidden',frame.dataset.avatarFrame!==next);
+  // An already open page can have older markup during a shell update.
+  for(const face of [ui.aiAvatarFace,...document.querySelectorAll('.play-avatar .emma-face-frame')]){
+    const frames=[...face.querySelectorAll('[data-avatar-frame]')];
+    const selected=frames.some(frame=>frame.dataset.avatarFrame===next) ? next : 'emma-face-idle-open.svg';
+    for(const frame of frames)frame.classList.toggle('hidden',frame.dataset.avatarFrame!==selected);
   }
 }
 function startAvatarBlinkLoop(){
@@ -2783,6 +2801,10 @@ function trimAudioSilence(buffer) {
 }
 
 function setState(state,title,detail,{notice=false}={}) {
+  if(state==='idle' && !running && title==='Emmaはおやすみ中' &&
+     !ui.aiAvatarFace?.querySelector('[data-avatar-frame="emma-face-sleep.svg"]')){
+    title='呼びかけを始められます';
+  }
   title=languageUI?.translate(title)??title;detail=languageUI?.translate(detail)??detail;
   avatarVisualState=state;
   const cueVisible=ui.avatar.classList.contains('has-visual-cue');

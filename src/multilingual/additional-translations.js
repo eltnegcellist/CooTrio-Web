@@ -3962,6 +3962,7 @@ export const ADDITIONAL_TRANSLATIONS={
     "Đã chọn tệp Vosk. Bắt đầu Emma để xác minh và lưu ngoại tuyến.",
     "Napili ang Vosk archive. Simulan si Emma upang patunayan at i-cache para sa offline."
   ],
+  "Version": ["Versión", "版本", "संस्करण", "الإصدار", "Phiên bản", "Bersyon"],
   "Web build:": [
     "Versión web:",
     "网页版本：",
@@ -3972,6 +3973,7 @@ export const ADDITIONAL_TRANSLATIONS={
   ]
 };
 export const EXTRA_UI_ROWS=[
+  ["バージョン", "Version", "Version", "Version", "버전", "เวอร์ชัน"],
   [
     "Vosk Small — optional offline model import (.tar.gz)",
     "Vosk Small — optional offline model import (.tar.gz)",

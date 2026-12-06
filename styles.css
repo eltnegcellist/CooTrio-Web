@@ -1563,6 +1563,7 @@ html[lang="ar"]{letter-spacing:normal}
   font-weight:400;text-decoration:underline;text-underline-offset:3px;
   opacity:.82;
 }
+#settingsScreen .settings-license-footer #webBuild{margin:0}
 #settingsScreen .settings-license-footer a:focus-visible{
   outline:2px solid var(--primary);outline-offset:2px;border-radius:4px;opacity:1;
 }
@@ -1601,3 +1602,12 @@ html[lang="ar"]{letter-spacing:normal}
 /* Directional navigation mirrors in RTL; English replies and logos do not. */
 html[dir="rtl"] #settingsScreen .settings-sharing-chevron,
 html[dir="rtl"] #whyScreen .why-more-link > span:last-child{transform:scaleX(-1)}
+
+/* Keep stopped Home asleep even if an older app module selects an idle frame. */
+#homeScreen[data-session="stopped"] #avatar.state-idle > .emma-face-frame:has(> svg[data-avatar-frame="emma-face-sleep.svg"]) > svg:not([data-avatar-frame="emma-face-sleep.svg"]){display:none}
+#homeScreen[data-session="stopped"] #avatar.state-idle > .emma-face-frame:has(> svg[data-avatar-frame="emma-face-sleep.svg"]) > svg[data-avatar-frame="emma-face-sleep.svg"]{display:block!important}
+.emma-face-frame > svg[data-avatar-frame="emma-face-sleep.svg"]{animation:emmaSleepBreath 4.8s ease-in-out infinite;transform-origin:50% 85%;}
+.emma-sleep-z{animation:emmaSleepZ 4.8s ease-in-out infinite;}
+@keyframes emmaSleepBreath{0%,100%{transform:scale(.985)}50%{transform:scale(1)}}
+@keyframes emmaSleepZ{0%,100%{opacity:.25;transform:translateY(10px)}50%{opacity:1;transform:translateY(-10px)}}
+@media(prefers-reduced-motion:reduce){.emma-face-frame > svg[data-avatar-frame="emma-face-sleep.svg"],.emma-sleep-z{animation:none}}

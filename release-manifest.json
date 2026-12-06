@@ -1,5 +1,5 @@
 {
-  "version": "v1.3.2",
+  "version": "v1.3.3",
   "models": {
     "ruri": {
       "url": "https://raw.githubusercontent.com/eltnegcellist/ruri_int8/181a9f2a8b3706d430116ed8ae992866cb603b26/model.onnx",
@@ -20,8 +20,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 4608,
-      "sha256": "162b60d4dea6b0bcf0a1d42d82e0c5fb591aa596584e0b355652de35f4068cf6"
+      "bytes": 4956,
+      "sha256": "bcc8f02ef1b399b0959660ba4aa24a89697cbbd6cf29e9ae163f5e4a86f4f7c5"
     },
     {
       "path": "SILERO_VAD.md",
@@ -132,6 +132,11 @@
       "path": "assets/emma-face/emma-face-idle-open.svg",
       "bytes": 5542,
       "sha256": "2e82d8a84c4740a21ddfdf3c7c416b2a547908ded86b8618bd1c50534ae734b0"
+    },
+    {
+      "path": "assets/emma-face/emma-face-sleep.svg",
+      "bytes": 5194,
+      "sha256": "4a503e8980e84217c44c8d68d101796eb4b1f828019550f5efd63bd6bc437a73"
     },
     {
       "path": "assets/emma-face/emma-face-talk-large-closed.svg",
@@ -14035,8 +14040,8 @@
     },
     {
       "path": "index.html",
-      "bytes": 124773,
-      "sha256": "408355d0443add721bce4dde24eb483fa1ec3b951b11255ccd23cfd04b3fd27d"
+      "bytes": 130083,
+      "sha256": "f37b536942d9e03b6788e1e24ef327a538b8101151e44adb8613f75cf629d75c"
     },
     {
       "path": "licenses/CURRENT-LICENSE-DIGESTS.json",
@@ -14320,8 +14325,8 @@
     },
     {
       "path": "service-worker.js",
-      "bytes": 25412,
-      "sha256": "a3ad6e370d6b25b07cc0e610c7f96fa84dfa8c5f96bbf1b62c7d840ed6361363"
+      "bytes": 25364,
+      "sha256": "53721e867fbf7aed14e2d7e593c7c1091c797b07d4e2f9853d7a2d03380a548e"
     },
     {
       "path": "shared/play-topics.json",
@@ -14345,8 +14350,8 @@
     },
     {
       "path": "src/app.js",
-      "bytes": 156990,
-      "sha256": "3b043d74506eb22bd271be44c5a27b0e6221027c2d89ce1a31336fa5f0f77d03"
+      "bytes": 158086,
+      "sha256": "e6194436548c4604f5ed5f6a1b6cb3458ecbe652ffdb966e2792886e4db01422"
     },
     {
       "path": "src/asr-client.js",
@@ -14540,8 +14545,8 @@
     },
     {
       "path": "src/multilingual/additional-translations.js",
-      "bytes": 197076,
-      "sha256": "2700b8819d7f4a2f179c42df469efcf4aedc390ec8447e3a1eec76ef554574f5"
+      "bytes": 197277,
+      "sha256": "caa3e4df188adf17a787f660468bc73569cdefd7b33fe60cc6a4c2ca40d3c1ab"
     },
     {
       "path": "src/multilingual/assets.js",
@@ -14985,8 +14990,8 @@
     },
     {
       "path": "styles.css",
-      "bytes": 61441,
-      "sha256": "5d54f61b9145842ffe16e7c72aa4f8a3b2cf739066359eb9bdcba2f97b56e89f"
+      "bytes": 62510,
+      "sha256": "e0a3e3c4f269eb6b5dbdff6e847fc784c3bd24de6bcdac3a6f613e593d6da12e"
     },
     {
       "path": "topic-guide.html",
