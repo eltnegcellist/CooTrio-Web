@@ -10,6 +10,8 @@ export const ADDITIONAL_TRANSLATIONS={
 "Sentences per reply":["Oraciones por respuesta","每次回复的句数","हर जवाब में वाक्य","عدد الجمل في كل رد","Số câu mỗi lượt trả lời","Mga pangungusap sa bawat sagot"],
 "1 sentence":["1 oración","1 句","1 वाक्य","جملة واحدة","1 câu","1 pangungusap"],
 "3 sentences":["3 oraciones","3 句","3 वाक्य","٣ جمل","3 câu","3 pangungusap"],
+"Continuous":["Continuo","连续","लगातार","متواصل","Liên tục","Tuloy-tuloy"],
+"Continuous mode speaks three English sentences at a time on the same topic.":["En el modo continuo, se dicen tres frases en inglés cada vez sobre el mismo tema.", "连续模式每次会就同一话题说三句英语。", "लगातार मोड में एक ही विषय पर एक बार में तीन अंग्रेज़ी वाक्य बोले जाते हैं।", "ينطق الوضع المتواصل ثلاث جمل إنجليزية في كل مرة عن الموضوع نفسه.", "Chế độ liên tục nói ba câu tiếng Anh mỗi lượt về cùng một chủ đề.", "Sa tuloy-tuloy na mode, tatlong pangungusap sa Ingles ang binibigkas sa bawat sagot tungkol sa parehong paksa."],
 "(Press and hold)":["(Mantén pulsado)","（长按）","(दबाकर रखें)","(اضغط مطولًا)","(Nhấn giữ)","(Pindutin nang matagal)"],
 "Use the previous Qwen voice": ["Usar la voz anterior de Qwen","使用旧版 Qwen 音色","पिछली Qwen आवाज़ इस्तेमाल करें","استخدم صوت Qwen السابق","Dùng giọng Qwen trước đây","Gamitin ang dating boses ng Qwen"],
 "Default: A3": ["Predeterminada: A3","默认：A3","डिफ़ॉल्ट: A3","الافتراضي: A3","Mặc định: A3","Karaniwang boses: A3"],

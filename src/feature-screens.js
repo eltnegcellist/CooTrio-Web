@@ -1,4 +1,5 @@
 import {a3TwoSentenceExcerpt, firstEnglishSentence} from './a3-sentence-excerpts.js?v=1';
+import {renderReplyTopic} from './reply-display-hint.js';
 
 export {firstEnglishSentence};
 
@@ -170,65 +171,89 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
       }
       body.append(toolbar);
       if(!entries.length){body.append(text('履歴はまだありません。'));return;}
-      let currentDay='';
+      const locale=document.documentElement.lang||undefined;
+      const turns=new Map();
       for(const entry of entries){
-        const stamp=localHistoryStamp(entry.createdAt,document.documentElement.lang||undefined);
+        const turnKey=entry.turnId ?? entry.id;
+        if(!turns.has(turnKey))turns.set(turnKey,[]);
+        turns.get(turnKey).push(entry);
+      }
+      const orderedTurns=[...turns.values()].map(turn=>turn.reverse());
+      orderedTurns.sort(([a],[b])=>b.createdAt.localeCompare(a.createdAt));
+      let currentDay='';
+      for(const turn of orderedTurns){
+        const first=turn[0];
+        const stamp=localHistoryStamp(first.createdAt,locale);
         if(stamp.key!==currentDay){
           currentDay=stamp.key;
           body.append(text(stamp.dateLabel,'h2','history-date-heading'));
         }
         const card=document.createElement('article');
         card.className='card history-card';
-        const header=document.createElement('div');header.className='history-card-header';
-        header.append(text(stamp.timeLabel,'time','history-time'));
-        if(selecting){
-          const check=document.createElement('input');check.type='checkbox';
-          check.className='history-select';check.setAttribute('aria-label',`${stamp.timeLabel}の履歴を選択`);
-          check.addEventListener('change',()=>{if(check.checked)selectedIds.add(entry.id);else selectedIds.delete(entry.id);updateSelection();});
-          checkboxes.push({entry,check});
-          header.append(check);
-          card.classList.add('history-selectable');
-          card.addEventListener('click',event=>{
-            if(event.target===check)return;
-            check.checked=!check.checked;
-            check.dispatchEvent(new Event('change'));
-          });
-        }else{
-          const replay=button('▶',async()=>{
-            const stopping=replayId===entry.id;
-            const ticket=++replayTicket;
-            if(replayButton){replayButton.textContent='▶';replayButton.setAttribute('aria-label','もう一度聞く');}
-            replayId=null;replayButton=null;
-            if(stopping){await stop();return;}
-            replayId=entry.id;replayButton=replay;
-            replay.textContent='■';replay.setAttribute('aria-label','再生を停止');
-            try {
-              await stop();
-              if(token!==generation||ticket!==replayTicket)return;
-              await prepare();
-              if(token!==generation||ticket!==replayTicket)return;
-              await speak(entry.englishText,{recordingText:entry.recordingText||entry.englishText,
-                temperatureDirection:entry.temperatureDirection??null,historyReplay:true});
-            }catch(error){
-              if(token===generation&&ticket===replayTicket)card.append(text(translate('再生できませんでした：')+describeError(error)));
-            }finally{
-              if(token===generation&&ticket===replayTicket){
-                replayId=null;replayButton=null;
-                replay.textContent='▶';replay.setAttribute('aria-label','もう一度聞く');
-              }
-            }
-          },'history-replay');
-          replay.setAttribute('aria-label','もう一度聞く');
-          replay.setAttribute('title','もう一度聞く・再生中は停止');
-          header.append(replay);
+        card.append(text(stamp.timeLabel,'time','history-time'));
+        if(first.japaneseText){
+          const jp=text('','p','history-japanese');
+          const raw=text(first.japaneseText,'bdi');raw.dir='auto';raw.dataset.noI18n='';
+          jp.append(text('聞き取った言葉','span','history-label'),raw);
+          const topic=text('','span','history-topic');
+          renderReplyTopic(topic,first.classifiedRoute || first.topic,locale || 'ja',translate);
+          topic.dataset.noI18n='';
+          jp.append(topic);
+          card.append(jp);
         }
-        const jp=text('','p','history-japanese');
-        const raw=text(entry.japaneseText,'bdi');raw.dir='auto';raw.dataset.noI18n='';
-        jp.append(text('聞き取った言葉','span','history-label'),raw);
-        const en=text('','p','history-english');en.dir='ltr';
-        const english=text(entry.englishText,'bdi');english.dir='ltr';english.lang='en';english.dataset.noI18n='';
-        const enLabel=text('再生した英語','span','history-label');enLabel.dir='auto';en.append(enLabel,english);
-        card.append(header,jp,en);
+        const replies=document.createElement('ul');
+        replies.className='history-replies';
+        for(const entry of turn){
+          const row=document.createElement('li');
+          row.className='history-reply';
+          const en=text('','p','history-english');en.dir='ltr';
+          const english=text(entry.englishText,'bdi');english.dir='ltr';english.lang='en';english.dataset.noI18n='';
+          en.append(english);
+          row.append(en);
+          if(selecting){
+            const check=document.createElement('input');check.type='checkbox';
+            check.className='history-select';check.setAttribute('aria-label',`${localHistoryStamp(entry.createdAt,locale).timeLabel}の履歴を選択`);
+            check.addEventListener('change',()=>{if(check.checked)selectedIds.add(entry.id);else selectedIds.delete(entry.id);updateSelection();});
+            checkboxes.push({entry,check});
+            row.append(check);
+            row.classList.add('history-selectable');
+            row.addEventListener('click',event=>{
+              if(event.target===check)return;
+              check.checked=!check.checked;
+              check.dispatchEvent(new Event('change'));
+            });
+          }else{
+            const replay=button('▶',async()=>{
+              const stopping=replayId===entry.id;
+              const ticket=++replayTicket;
+              if(replayButton){replayButton.textContent='▶';replayButton.setAttribute('aria-label','もう一度聞く');}
+              replayId=null;replayButton=null;
+              if(stopping){await stop();return;}
+              replayId=entry.id;replayButton=replay;
+              replay.textContent='■';replay.setAttribute('aria-label','再生を停止');
+              try {
+                await stop();
+                if(token!==generation||ticket!==replayTicket)return;
+                await prepare();
+                if(token!==generation||ticket!==replayTicket)return;
+                await speak(entry.englishText,{recordingText:entry.recordingText||entry.englishText,
+                  temperatureDirection:entry.temperatureDirection??null,historyReplay:true});
+              }catch(error){
+                if(token===generation&&ticket===replayTicket)row.append(text(translate('再生できませんでした：')+describeError(error)));
+              }finally{
+                if(token===generation&&ticket===replayTicket){
+                  replayId=null;replayButton=null;
+                  replay.textContent='▶';replay.setAttribute('aria-label','もう一度聞く');
+                }
+              }
+            },'history-replay');
+            replay.setAttribute('aria-label','もう一度聞く');
+            replay.setAttribute('title','もう一度聞く・再生中は停止');
+            row.append(replay);
+          }
+          replies.append(row);
+        }
+        card.append(text('再生した英語','span','history-label'),replies);
         body.append(card);
       }
     }catch(error){if(token===generation)body.append(text(translate('履歴を開けませんでした：')+describeError(error)));}

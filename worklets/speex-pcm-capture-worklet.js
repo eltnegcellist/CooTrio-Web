@@ -1,4 +1,4 @@
-import { createSpeexCanceller } from '../src/speex-echo-canceller.js';
+import { createSpeexCanceller } from '../src/speex-echo-canceller.js?v=continuous-echo-v1';
 
 class EmmaSpeexPcmCapture extends AudioWorkletProcessor {
   constructor(options) {
@@ -6,7 +6,8 @@ class EmmaSpeexPcmCapture extends AudioWorkletProcessor {
     this.engine = null;
     this.stopped=false;
     try {
-      this.engine = createSpeexCanceller(options.processorOptions.module, sampleRate);
+      const {module,suppressPlaybackEcho}=options.processorOptions;
+      this.engine = createSpeexCanceller(module,sampleRate,{suppressPlaybackEcho});
       this.port.postMessage({type:'ready'});
     } catch (error) {
       this.reportFailure(error);

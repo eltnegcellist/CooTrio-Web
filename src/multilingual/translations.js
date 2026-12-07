@@ -1,4 +1,4 @@
-import {ADDITIONAL_LOCALES,ADDITIONAL_TRANSLATIONS,EXTRA_UI_ROWS} from './additional-translations.js?v=20261129-asr-labels';
+import {ADDITIONAL_LOCALES,ADDITIONAL_TRANSLATIONS,EXTRA_UI_ROWS} from './additional-translations.js?v=20261207-grouped-history';
 import {DEVELOPER_TRANSLATIONS} from './developer-translations.js';
 import {appendOperationalMessages} from './operational-messages.js?v=20261020-ui-audit-v3';
 // Shared with Android. These are UI strings, never translations of user speech.
@@ -11,6 +11,8 @@ export const CATALOG = [
 ["会話で読む文の数","Sentences per reply","Sätze pro Antwort","Phrases par réponse","응답당 문장 수","จำนวนประโยคต่อคำตอบ"],
 ["1文","1 sentence","1 Satz","1 phrase","문장 1개","1 ประโยค"],
 ["3文","3 sentences","3 Sätze","3 phrases","문장 3개","3 ประโยค"],
+["連続","Continuous","Fortlaufend","En continu","연속","ต่อเนื่อง"],
+["連続では同じ話題の英語を3文ずつ話します。", "Continuous mode speaks three English sentences at a time on the same topic.", "Im fortlaufenden Modus hörst du jeweils drei englische Sätze zum selben Thema.", "En mode continu, chaque réponse contient trois phrases en anglais sur le même sujet.", "연속 모드에서는 같은 주제로 영어 문장을 세 개씩 말해요.", "โหมดต่อเนื่องจะพูดภาษาอังกฤษครั้งละสามประโยคในหัวข้อเดิม"],
 ["（長押し）","(Press and hold)","(Gedrückt halten)","(Appui prolongé)","(길게 누르기)","(กดค้าง)"],
 ['バックグラウンドから戻った後の音声入力を確認しています。','Checking microphone input after returning to the app.','Mikrofoneingang nach der Rückkehr zur App prüfen.','Vérification du micro après le retour à l’application.','앱으로 돌아온 뒤 마이크 입력을 확인하고 있어요.','กำลังตรวจสอบไมโครโฟนหลังกลับเข้าแอป'],
 ['「呼びかけを始める」を押して再開してください。','Tap Start talking to restart the microphone.','Tippe auf Gespräch starten, um das Mikrofon neu zu starten.','Appuyez sur Commencer à parler pour redémarrer le micro.','마이크를 다시 시작하려면 대화 시작을 눌러 주세요.','แตะเริ่มพูดคุยเพื่อเปิดไมโครโฟนอีกครั้ง'],
