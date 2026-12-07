@@ -1,6 +1,6 @@
 import {LANGUAGES,LANGUAGE_NAMES,LANGUAGE_KEY,LANGUAGE_MODE_KEY,resolveLanguage,browserLanguages} from './core.js';
 import { enhanceChoiceSelect, syncChoiceButtons } from '../settings-choice-buttons.js';
-import {translate} from './translations.js?v=20261129-asr-labels';
+import {translate} from './translations.js?v=20261207-grouped-history';
 import {renderLocalizedAbout} from './about-page.js';
 import {installSettingsSharing} from '../settings-sharing.js';
 import {installWhyPage} from './why-page.js';

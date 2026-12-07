@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="みつことば" />
   <link rel="icon" href="./icons/mitsukotoba-baby-abc-v2-192.png?v=20260930-icon-r1" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="./icons/mitsukotoba-baby-abc-v2-192.png?v=20260930-icon-r1" sizes="192x192" />
-  <link rel="stylesheet" href="./styles.css?v=20261206-app-version-footer" />
+  <link rel="stylesheet" href="./styles.css?v=20261207-grouped-history-r2" />
   <title>みつことば</title>
 </head>
 <body>
@@ -532,8 +532,10 @@
             <label class="choice-setting-title" for="conversationSentenceCount">会話で読む文の数</label>
             <select id="conversationSentenceCount">
               <option value="1">1文</option>
-              <option value="3" selected>3文</option>
+              <option value="3">3文</option>
+              <option value="continuous" selected>連続</option>
             </select>
+            <p class="small muted">連続では同じ話題の英語を3文ずつ話します。</p>
           </div>
         </article>
 
@@ -585,8 +587,7 @@
 
         <article id="conversationBgmSettings" class="card hidden" data-no-i18n>
           <h2>会話中の音楽</h2>
-          <label class="toggle-line"><span>エマが起きたら音楽を流す</span><span class="switch"><input id="conversationBgmEnabled" type="checkbox" aria-describedby="conversationBgmHelp" /><span></span></span></label>
-          <p id="conversationBgmHelp" class="small muted">標準設定ではメディア音量で再生し、話し始めると音楽を自動で小さくします。</p>
+          <label class="toggle-line"><span>エマが起きたら音楽を流す</span><span class="switch"><input id="conversationBgmEnabled" type="checkbox" checked /><span></span></span></label>
           <div class="choice-setting">
             <div>
               <label class="choice-setting-title" for="conversationBgmVolume">BGMの音量</label>
@@ -913,6 +914,6 @@
     </div>
   </main>
 
-  <script type="module" src="./src/app.js?v=20261206-app-version-footer"></script>
+  <script type="module" src="./src/app.js?v=20261207-grouped-history-r2"></script>
 </body>
 </html>

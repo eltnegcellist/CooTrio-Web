@@ -1,22 +1,22 @@
 import {A3_RECORDING, bindQwenVoiceSetting, selectedEmmaRecording} from './emma-voice-selection.js';
 import { installSemanticPanel } from './semantic/panel.js';
 import { enhanceChoiceSelect, syncChoiceButtons } from './settings-choice-buttons.js';
-import { createSemanticController } from './semantic/controller.js';
+import { createSemanticController } from './semantic/controller.js?v=grouped-history';
 import { ConversationHistory, historyEnabled, createHistoryEntry } from './conversation-history.js';
-import { singleSentenceReply, installFeatureScreens } from './feature-screens.js?v=a3-v7';
+import { singleSentenceReply, installFeatureScreens } from './feature-screens.js?v=grouped-history';
 import { SOFT_PALETTES, VIVID_PALETTES, FILLED_PALETTES, normalizeFilledPalette, normalizeSoftPalette, normalizeVividPalette, normalizeColorSettings, shiftingPalette, GRADIENT_CYCLE_MS, GRADIENT_DESCRIPTIONS } from './emma-color-palettes.js';
-import { EmmaMicrophone } from './audio-capture.js?v=speex-bgm-r1';
+import { EmmaMicrophone } from './audio-capture.js?v=continuous-echo-v1';
 import {persistentMicrophoneEnabled, shouldReleaseMicrophoneForReply, compareHiddenMicrophoneSnapshots, HiddenAudioPipelineProbe, foregroundCaptureProblem} from './microphone-continuity.js';
 import { MoonshineAsrClient } from './asr-client.js';
 import { TurnRevisions } from './turn-revisions.js';
-import { LiteResponseEngine, isMeaningfulUtterance } from './lite-response-engine.js';
+import { LiteResponseEngine, continuousReplies, isMeaningfulUtterance } from './lite-response-engine.js?v=grouped-history-r2';
 import { appHistoryState, resolveAppPopScreen, shouldUseBrowserBack, createSafePreferenceStore } from './app-navigation.js';
 import { replyDisplayHint, explainReplyContext, renderReplyTopic } from './reply-display-hint.js';
 import { inspectMoonshineCacheInventory, inspectMoonshineManifestCache } from './vendor/moonshine/asset-downloader.js';
 import { MultilingualClient } from './multilingual/client.js';
 import {MOONSHINE_SPECIALIST_LANGUAGES,FIXED_ASR_LANGUAGES,FIXED_ASR_MODELS,createFixedLocaleAsr} from './multilingual/specialist-asr.js';
 import { LanguageSemanticClient } from './multilingual/semantic-client.js';
-import { installLanguageUI } from './multilingual/ui.js?v=20261129-asr-labels';
+import { installLanguageUI } from './multilingual/ui.js?v=20261207-grouped-history';
 import { describeError } from './multilingual/translations.js?v=20261022-speech-language-redetect-r1';
 import { createConfirmation } from './multilingual/confirmation.js';
 import { meaningfulSpeech, LANGUAGE_KEY } from './multilingual/core.js';
@@ -31,7 +31,7 @@ import {emmaBgmTracks} from './emma-bgm-tracks.js';
 import { createBlackScreenMode } from './black-screen-mode.js';
 const appLocal=createSafePreferenceStore(()=>window.localStorage,{historyFailClosed:true});
 const appSession=createSafePreferenceStore(()=>window.sessionStorage);
-const blackScreen = createBlackScreenMode({storage:appLocal,onExit:()=>stopEmma(),onReply:()=>forceReplyNow(),canReply:()=>running&&!preparingConversation&&!processing&&!speaking&&!playbackReservation});
+const blackScreen = createBlackScreenMode({storage:appLocal,onExit:()=>stopEmma(),onReply:()=>forceReplyNow(),canReply:()=>canForceReply()});
 const $ = (id) => document.getElementById(id);
 const VISUAL_CUE_TRIAL = document.documentElement.dataset.visualCueTrial === 'true';
 const ui = {
@@ -64,8 +64,8 @@ const ui = {
 };
 
 const CURRENT_SETUP_REVISION = 'moonshine-streaming-qwen3-prerecorded-1202-v11';
-const WEB_BUILD = '20261109-public-v1.3.3';
-const DEVELOPMENT_VERSION = 'v1.3.3';
+const WEB_BUILD = '20261109-public-v1.4.0';
+const DEVELOPMENT_VERSION = 'v1.4.0';
 const PUBLIC_BUILD_PREFIX = '20261109-public-';
 
 const STORAGE = {
@@ -162,6 +162,12 @@ let moonshineStage='idle';
 let asrInfoCache=null, ttsInfoCache=null, ttsWorkerSignature='';
 let running=false, workersReady=false, processing=false, speaking=false;
 let playbackReservation=null, asrSerial=Promise.resolve(), activeAsr=null;
+let replySequence=null;
+let manualReplyPending=false;
+const CONTINUOUS_REPLY_GAP_MS=1000;
+const CONTINUOUS_DUCK_GAIN=.25;
+const CONTINUOUS_DUCK_SECONDS=.05;
+const CONTINUOUS_RESTORE_SECONDS=.15;
 let persistentMicSession=false;
 let conversationBgmRequested=false;
 let conversationBgmMode='speex';
@@ -459,11 +465,12 @@ function initUi() {
     if(languageUI.language!=='ja' && status.error)languageUI.setStatus('モデルを準備できませんでした。再試行してください。');
   });
   const sentenceCount=$('conversationSentenceCount');
-  sentenceCount.value=String(preferredSentenceCount(STORAGE.conversationSentenceCount));
+  sentenceCount.value=preferredConversationReplyMode();
   sentenceCount.disabled=getTtsSignature()!==A3_RECORDING;
   enhanceChoiceSelect(sentenceCount);
   sentenceCount.addEventListener('change',()=>{
     appLocal.setItem(STORAGE.conversationSentenceCount,sentenceCount.value);
+    cancelReplySequence();
   });
   const historyCheckbox=$('historyEnabled');
   historyCheckbox.checked=historyEnabled(appLocal);
@@ -1344,6 +1351,7 @@ async function startEmma({ auto = false } = {}) {
     if(isRestart && tutorialStep===null)await playConversationGreeting(epoch);
     if(epoch!==conversationEpoch)return;
     preparingConversation=false;
+    setBusy(processing);
     ui.manualReplyButton.classList.remove('hidden');
     updateAudioUnlockUi();
     startConversationBgm();
@@ -1448,6 +1456,8 @@ async function stopEmma() {
   finishHiddenCaptureObservation('session-stopped');
   visualCue.stop();
   const stoppingEpoch=++conversationEpoch;
+  cancelReplySequence();
+  manualReplyPending=false;
   playbackReservation=null;
   asrSerial=Promise.resolve();
   if(activeAsr){invalidateAsr(activeAsr);activeAsr=null;}
@@ -1494,7 +1504,8 @@ async function stopEmma() {
 }
 
 function handleCapturedUtterance(audio) {
-  if(!running||preparingConversation||speaking||playbackReservation)return;
+  if(!running||preparingConversation||((speaking||playbackReservation)&&!playbackReservation?.ducked))return;
+  if(!ui.autoRespond.checked && playbackReservation?.ducked)interruptReplyPlayback();
   // Keep the previous English illustration through listening, including the parent's speech.
   // Clear it only when VAD has captured the end of that next utterance.
   visualCue.nextUtteranceFinished();
@@ -1524,7 +1535,8 @@ function handleCapturedUtterance(audio) {
 }
 
 function handleSpeechStartDuringPreparation(){
-  if(!running||preparingConversation||speaking||playbackReservation||tutorialStep===2||!ui.autoRespond.checked)return;
+  if(!running||preparingConversation||((speaking||playbackReservation)&&!playbackReservation?.ducked)||
+     tutorialStep===2||!ui.autoRespond.checked)return;
   if(!turnRevisions.speechStart())return;
   // The old ASR/Semantic/TTS can finish naturally. Revision checks discard it.
   restoreUnspokenTurn();
@@ -1557,7 +1569,9 @@ async function respondGenericallyToManualRequest() {
     showConversation('',english);
     processing=false;
     setBusy(false);
-    await speakConversationReply(english,recordingText,'','generic');
+    const sequence=startReplySequence(response,'');
+    if(sequence)await playReplySequence(sequence,{first:true});
+    else await speakConversationReply(english,recordingText,'','generic');
   } catch(error) {
     processing=false;
     setBusy(false);
@@ -1566,15 +1580,35 @@ async function respondGenericallyToManualRequest() {
   }
 }
 
-async function forceReplyNow() {
-  if(!running||preparingConversation||processing||speaking||playbackReservation)return;
-  if(respondToPendingUtterance({manual:true})) return;
+function canForceReply() {
+  return running && !preparingConversation && !manualReplyPending &&
+    (playbackReservation ? Boolean(playbackReservation.canForceReply) : !processing&&!speaking);
+}
 
-  let audio=mic?.forceUtterance?.();
+async function forceReplyNow() {
+  if(!canForceReply())return;
+  const epoch=conversationEpoch;
+  const playback=playbackReservation;
+  if(!playback && respondToPendingUtterance({manual:true}))return;
+  // During playback, commit only detected parent speech or retained PCM.
+  // A raw pre-roll with no detected speech can contain Emma's own voice.
+  let audio=(!playback || replySequence?.pendingSpeech) ? mic?.forceUtterance?.() : null;
+  cancelReplySequence();
+  if(playback){
+    manualReplyPending=true;
+    stopReplyPlayback(playback);
+  }
   if(turnRevisions.hasAudio){
     // A manual cutoff commits the retained PCM, not just the last fragment.
     audio=audio?turnRevisions.append(audio).audio:turnRevisions.resumeDiscardedContinuation({force:true})?.audio;
     restoreUnspokenTurn();turnRevisions.reset();
+  }
+  if(playback){
+    await playback.finished;
+    if(epoch!==conversationEpoch || !running)return;
+    manualReplyPending=false;
+    processing=false;
+    if(respondToPendingUtterance({manual:true}))return;
   }
   if(!audio){
     await respondGenericallyToManualRequest();
@@ -1590,43 +1624,65 @@ async function startMoonshineCapture() {
   if(mic) return;
   const epoch=conversationEpoch;
   const useBgm=conversationBgmRequested&&!conversationBgmUnavailable;
-  const useSpeex=useBgm&&conversationBgmMode==='speex';
-  const filterBgm=useBgm&&conversationBgmMode!=='native';
+  const useSpeex=useBgm ? conversationBgmMode==='speex' : !conversationBgmUnavailable;
+  const filterPlayback=useSpeex || (useBgm&&conversationBgmMode!=='native');
   const capture=new EmmaMicrophone({
     echoCancellation:useBgm&&conversationBgmMode==='native',
-    bgmContext:filterBgm?ensureAudioContextCreated():null,
+    bgmContext:filterPlayback?ensureAudioContextCreated():null,
     aec3:useBgm&&conversationBgmMode==='aec3',
     speex:useSpeex,
+    suppressPlaybackEcho:useSpeex,
     onAec3Failure:()=>{
       if(epoch!==conversationEpoch || mic!==capture)return;
       conversationBgmUnavailable=true;
       conversationBgm.stop();
       refreshConversationBgmStatus('AEC3が動作しなかったため、音楽を止めて通常の聞き取りを続けています。');
+      cancelReplySequence();
+      if(interruptReplyPlayback())setState('listening',`${getAiName()}が聞いています`,'');
     },
     onSpeexFailure:()=>{
       if(epoch!==conversationEpoch || mic!==capture)return;
-      conversationBgmUnavailable=true;
-      conversationBgm.stop();
-      refreshConversationBgmStatus('SpeexDSPが動作しなかったため、音楽を止めて通常の聞き取りを続けています。');
+      if(useBgm){
+        conversationBgmUnavailable=true;
+        conversationBgm.stop();
+        refreshConversationBgmStatus('SpeexDSPが動作しなかったため、音楽を止めて通常の聞き取りを続けています。');
+      }
+      cancelReplySequence();
+      if(interruptReplyPlayback())setState('listening',`${getAiName()}が聞いています`,'');
     },
-    onSpeechActivity:useSpeex?active=>{
+    onSpeechActivity:useBgm&&useSpeex?active=>{
       if(epoch===conversationEpoch && mic===capture && capture.speexReady) conversationBgm.setDucked(active);
     }:null,
     endpointMode:appLocal.getItem(STORAGE.endpointMode)==='legacy'?'legacy':'silero',
     onWarning:message=>{if(epoch===conversationEpoch)showNotice('従来方式で会話します',message);},
     onError:async error=>{if(epoch===conversationEpoch){await stopEmma();setState('error','音声の判定が中断しました',error.message);}},
     onState:(state,details)=>{
-      if(epoch!==conversationEpoch || !running || preparingConversation || !workersReady || speaking || playbackReservation || (processing && !ui.autoRespond.checked))return;
-      if(state==='endpoint') {handleSpeechStartDuringPreparation();if(!turnRevisions.continuing)setState('endpoint','聞いています…','話し終わるまで、そのまま話してください。');}
-      else if(details?.discardedContinuation&&turnRevisions.continuing){
-        const resumed=turnRevisions.resumeDiscardedContinuation();
-        if(resumed){transcribeUtterance(resumed.audio,{revision:resumed.version});return;}
+      if(epoch!==conversationEpoch || !running || preparingConversation || !workersReady || manualReplyPending ||
+         ((speaking||playbackReservation)&&!playbackReservation?.interruptible) ||
+         (processing && !ui.autoRespond.checked))return;
+      if(state==='endpoint') {
+        holdReplyForSpeech();
+        handleSpeechStartDuringPreparation();
+        if(!turnRevisions.continuing)setState('endpoint','聞いています…','話し終わるまで、そのまま話してください。');
       }
-      else setState('listening',`${getAiName()}が聞いています`,
-        languageUI.language==='ja'?'いつもどおり日本語で赤ちゃんへ話しかけてください。':
-          '選択した言語で赤ちゃんに話しかけてください。');
+      else {
+        if(details?.discardedContinuation){
+          const resumed=turnRevisions.continuing ? turnRevisions.resumeDiscardedContinuation() : null;
+          if(resumed){transcribeUtterance(resumed.audio,{revision:resumed.version});return;}
+          if(resumeDiscardedReplySpeech())return;
+        }
+        setState('listening',`${getAiName()}が聞いています`,
+          languageUI.language==='ja'?'いつもどおり日本語で赤ちゃんへ話しかけてください。':
+            '選択した言語で赤ちゃんに話しかけてください。');
+      }
     },
-    onUtterance:(audio)=>{ if(epoch===conversationEpoch && !preparingConversation)handleCapturedUtterance(audio); },
+    onUtterance:(audio)=>{
+      if(epoch!==conversationEpoch || preparingConversation || manualReplyPending)return;
+      holdReplyForSpeech();
+      // Keep the old clip quiet until recognition determines whether to
+      // resume it, restart it, or switch to a new topic.
+      handleCapturedUtterance(audio);
+    },
     onDiagnostic:(event,details)=>{
       if(epoch!==conversationEpoch||document.visibilityState!=='hidden'||!hiddenCaptureProbe)return;
       if(event==='frame'){
@@ -1636,7 +1692,9 @@ async function startMoonshineCapture() {
       else if(event==='vad-worker')hiddenCaptureProbe.recordWorker(details);
       else hiddenCaptureProbe.event(event);
     },
-    shouldIgnore:()=>epoch!==conversationEpoch||preparingConversation||!workersReady||speaking||Boolean(playbackReservation)||(processing&&!ui.autoRespond.checked)
+    shouldIgnore:()=>epoch!==conversationEpoch||preparingConversation||!workersReady||manualReplyPending||
+      Boolean((speaking||playbackReservation)&&!playbackReservation?.interruptible)||
+      (processing&&!ui.autoRespond.checked)
   });
   mic=capture;
   try {
@@ -1948,7 +2006,8 @@ function handleTtsMessage(event,readyResolve,readyReject) {
       if(q){q.generationReject?.(error);q.reject?.(error);}
     }
     const affected=m.requestId?audioQueues.get(m.requestId):null;
-    if(workersReady && (!m.requestId || (affected && (affected.revision===null || turnRevisions.isCurrent(affected.revision))))) onRuntimeError(error.message);
+    if(workersReady && (!m.requestId || (affected && (!affected.isCurrent || affected.isCurrent()) &&
+       (affected.revision===null || turnRevisions.isCurrent(affected.revision))))) onRuntimeError(error.message);
   } else if(m.type==='audio') enqueueAudio(m);
   else if(m.type==='complete') {
     const q=audioQueues.get(m.requestId);
@@ -2003,7 +2062,8 @@ function queueAsr(audio,{epoch,revision,japanese}){
 
 async function transcribeUtterance(audio,{manual=false,revision=null}={}) {
   const epoch=conversationEpoch;
-  if(!isLiveTurn(revision,epoch)||preparingConversation||speaking||playbackReservation)return;
+  if(!isLiveTurn(revision,epoch)||preparingConversation||
+     ((speaking||playbackReservation)&&!playbackReservation?.ducked))return;
   processing=true;
   setBusy(true);
   const japanese=languageUI.language==='ja';
@@ -2033,6 +2093,8 @@ async function transcribeUtterance(audio,{manual=false,revision=null}={}) {
   }catch(error){
     if(!isLiveTurn(revision,epoch))return;
     if(phase==='asr')recordHiddenPipelineEvent('asr-error');
+    if(playbackReservation?.ducked)interruptReplyPlayback();
+    cancelReplySequence();
     processing=false;
     setBusy(false);
     if(revision!==null){restoreUnspokenTurn();turnRevisions.reset();}
@@ -2055,30 +2117,62 @@ async function transcribeUtterance(audio,{manual=false,revision=null}={}) {
 
 async function processTranscript(text,{manual=false,revision=null}={}) {
   const epoch=conversationEpoch;
-  if(!isLiveTurn(revision,epoch)||speaking)return;
+  if(!isLiveTurn(revision,epoch)||(speaking&&!playbackReservation?.ducked))return;
   processing=true;
   setBusy(true);
   const clean=String(text||'').replace(/\s+/g,' ').trim();
   if(!(languageUI.language==='ja'?isMeaningfulUtterance(clean):meaningfulSpeech(clean))){
     processing=false;setBusy(false);
     if(revision!==null){restoreUnspokenTurn();turnRevisions.reset();}
-    if(manual)await respondGenericallyToManualRequest();
+    if(replySequence?.pendingSpeech && !clean){
+      if(!resumeDiscardedReplySpeech())
+        setState('listening',`${getAiName()}が聞いています`,'意味のあることばを待っています。');
+      return;
+    }
+    if(playbackReservation?.ducked)interruptReplyPlayback();
+    const resumed=resumeReplySequence();
+    if(manual && !resumed)await respondGenericallyToManualRequest();
     else setState('listening',`${getAiName()}が聞いています`,'意味のあることばを待っています。');
     return;
   }
-  showConversation(clean,'');
-  setState('understood','わかりました',`${getAiName()}が赤ちゃんへ話しかけます。`);
+  const continuedReply=!manual && replySequence?.repeat ? replySequence : null;
+  function acceptNewTurn(){
+    if(playbackReservation?.ducked)interruptReplyPlayback();
+    cancelReplySequence();
+    setState('understood','わかりました',`${getAiName()}が赤ちゃんへ話しかけます。`);
+  }
+  if(!continuedReply)acceptNewTurn();
   if(revision!==null)speculativeEngineSnapshot=engine.snapshotTurnState();
-  const response=await semanticPanel.respond(clean,'',{isCurrent:()=>isLiveTurn(revision,epoch)});
+  const response=await semanticPanel.respond(clean,'',{
+    isCurrent:()=>isLiveTurn(revision,epoch),requireClassifiedInput:Boolean(continuedReply)
+  });
   if(!isLiveTurn(revision,epoch))return;
-  if(!response){processing=false;setBusy(false);restoreUnspokenTurn();return;}
+  if(!response){
+    processing=false;
+    setBusy(false);
+    restoreUnspokenTurn();
+    if(continuedReply && replySequence===continuedReply && continuedReply.pendingSpeech){
+      if(revision!==null)turnRevisions.reset();
+      if(!resumeDiscardedReplySpeech())
+        setState('listening',`${getAiName()}が聞いています`,'意味のあることばを待っています。');
+    }
+    return;
+  }
+  if(continuedReply)acceptNewTurn();
   const {text:english,recordingText}=conversationReply(response.english);
   if(revision===null)showConversation(clean,english,response.scene);
   // A speculative TTS is still an active turn: keep manual reply disabled,
   // while allowing the microphone/VAD to detect a continuation.
   processing=revision!==null;
   setBusy(revision!==null);
-  await speakConversationReply(english,recordingText,clean,response.scene,{revision,temperatureDirection:response.temperatureDirection});
+  const {topic,interaction}=response;
+  const classifiedRoute=topic && interaction ? `combined:${topic}:${interaction}`
+    : topic || (interaction ? `interaction:${interaction}` : 'generic');
+  const sequence=startReplySequence(response,clean,classifiedRoute);
+  if(sequence)await playReplySequence(sequence,{revision,first:true});
+  else await speakConversationReply(english,recordingText,clean,response.scene,{
+    revision,temperatureDirection:response.temperatureDirection,classifiedRoute
+  });
   // Do not complete the tutorial here: the speculative playback commit resets
   // turnRevisions, so isLiveTurn(revision) is no longer true after playback.
 }
@@ -2127,40 +2221,210 @@ function preferredSentenceCount(settingKey) {
   return appLocal.getItem(settingKey)==='1' ? 1 : 3;
 }
 
+function preferredConversationReplyMode() {
+  const mode=appLocal.getItem(STORAGE.conversationSentenceCount);
+  return mode==='1' || mode==='3' ? mode : 'continuous';
+}
+
+function startReplySequence(response,parentText,classifiedRoute) {
+  if(!running || tutorialStep!==null)return null;
+  cancelReplySequence();
+  const {text:english,recordingText}=conversationReply(response.english);
+  const repeat=getTtsSignature()===A3_RECORDING && preferredConversationReplyMode()==='continuous';
+  const replies=repeat ? continuousReplies(response) : [{english,recordingText,scene:response.scene}];
+  replySequence={
+    replies,repeat,parentText,classifiedRoute,temperatureDirection:response.temperatureDirection,index:replies.length-1,
+    historyTurnId:repeat ? crypto.randomUUID() : null,historyContinuation:false,
+    timer:null,ready:false,pendingSpeech:false,completedWhileListening:false,attempt:0,entry:null
+  };
+  return replySequence;
+}
+
+function cancelReplySequence() {
+  if(!replySequence)return;
+  clearTimeout(replySequence.timer);
+  replySequence=null;
+}
+
+function supportsReplyInterruption() {
+  const track=mic?.stream?.getAudioTracks()[0];
+  if(track?.readyState!=='live' || track.muted)return false;
+  if((mic.speexReady || mic.aec3Ready) && mic.bgmReference && mic.context===audioContext)return true;
+  const echoCancellation=track.getSettings().echoCancellation;
+  return echoCancellation===true || echoCancellation==='all';
+}
+
+function holdReplyForSpeech() {
+  const sequence=replySequence;
+  const reservation=playbackReservation;
+  if(!sequence || (!sequence.ready && !reservation?.interruptible)){
+    cancelReplySequence();
+    return;
+  }
+  if(sequence.pendingSpeech)return;
+  sequence.ready=true;
+  clearTimeout(sequence.timer);
+  sequence.pendingSpeech=true;
+  if(!reservation?.interruptible){
+    sequence.attempt++;
+    return;
+  }
+  reservation.ducked=true;
+  reservation.duck?.(true);
+}
+
+function advanceReplySequence(sequence) {
+  sequence.index=(sequence.index+1)%sequence.replies.length;
+  sequence.historyContinuation=true;
+  sequence.entry=null;
+}
+
+function resumeReplySequence({skipCompleted=false}={}) {
+  const sequence=replySequence;
+  if(!sequence?.pendingSpeech)return false;
+  sequence.pendingSpeech=false;
+  if(skipCompleted && sequence.completedWhileListening){
+    if(!sequence.repeat){cancelReplySequence();return true;}
+    advanceReplySequence(sequence);
+  }
+  sequence.completedWhileListening=false;
+  queueReplySequence(sequence,true);
+  return true;
+}
+
+function resumeDiscardedReplySpeech() {
+  const reservation=playbackReservation;
+  if(replySequence?.pendingSpeech && reservation?.interruptible && reservation.ducked && activeAudioSource){
+    // VAD rejected the tentative activity before sending it to recognition.
+    // The original clip still owns playback, so lift the temporary duck.
+    replySequence.pendingSpeech=false;
+    reservation.ducked=false;
+    reservation.duck?.(false);
+    setState('speaking','AIが話しています','赤ちゃんへ英語で話しかけています。');
+    return true;
+  }
+  interruptReplyPlayback();
+  resumeReplySequence({skipCompleted:true});
+  return false;
+}
+
+function interruptReplyPlayback() {
+  const reservation=playbackReservation;
+  if(!reservation?.interruptible)return false;
+  stopReplyPlayback(reservation);
+  return true;
+}
+
+function stopReplyPlayback(reservation) {
+  if(replySequence)replySequence.attempt++;
+  reservation.interrupted=true;
+  const queue=audioQueues.get(reservation.requestId);
+  audioQueues.delete(reservation.requestId);
+  const source=activeAudioSource;
+  activeAudioSource=null;
+  try{source?.stop();}catch{}
+  speaking=false;
+  playbackReservation=null;
+  queue?.resolve?.();
+  setBusy(processing);
+  // VAD already holds the beginning of any detected parent utterance.
+}
+
+function queueReplySequence(sequence,played) {
+  if(replySequence!==sequence || sequence.pendingSpeech)return;
+  if(!played || !running || !mic){
+    cancelReplySequence();
+    return;
+  }
+  sequence.ready=true;
+  const ticket=sequence.attempt;
+  sequence.timer=setTimeout(()=>{
+    if(replySequence!==sequence || sequence.attempt!==ticket)return;
+    if(!mic || preparingConversation || processing || speaking || playbackReservation){
+      cancelReplySequence();
+      return;
+    }
+    void playReplySequence(sequence);
+  },CONTINUOUS_REPLY_GAP_MS);
+}
+
+async function playReplySequence(sequence,{revision=null,first=false}={}) {
+  const ticket=++sequence.attempt;
+  const isCurrent=()=>replySequence===sequence && sequence.attempt===ticket;
+  const {replies,parentText,temperatureDirection}=sequence;
+  const {english,recordingText=english,scene}=replies[sequence.index];
+  const interruptible=supportsReplyInterruption();
+  if(!interruptible && !first){
+    cancelReplySequence();
+    return;
+  }
+  if(!sequence.entry){
+    const heard=sequence.historyContinuation ? '' : parentText;
+    sequence.entry=createHistoryEntry(sessionId,heard,english,scene);
+    if(sequence.historyTurnId)sequence.entry.turnId=sequence.historyTurnId;
+    if(heard && sequence.classifiedRoute)sequence.entry.classifiedRoute=sequence.classifiedRoute;
+  }
+  try{
+    const completed=await speakConversationReply(english,recordingText,parentText,scene,{
+      entry:sequence.entry,temperatureDirection,revision,interruptible,isCurrent
+    });
+    if(!isCurrent())return;
+    if(sequence.pendingSpeech){
+      sequence.completedWhileListening=completed;
+      return;
+    }
+    if(!sequence.repeat){cancelReplySequence();return;}
+    if(completed)advanceReplySequence(sequence);
+    queueReplySequence(sequence,completed);
+  }catch(error){
+    if(!isCurrent())return;
+    cancelReplySequence();
+    if(first)throw error;
+    console.error('Emma conversation reply failed',error);
+    setState('error','AIの声でエラーが発生しました',friendlyError(error));
+  }
+}
+
 function conversationReply(responseText) {
   const recordingText=stripAiSpeakerLabel(responseText);
-  const shorten=getTtsSignature()===A3_RECORDING && preferredSentenceCount(STORAGE.conversationSentenceCount)===1;
+  const shorten=getTtsSignature()===A3_RECORDING && preferredConversationReplyMode()==='1';
   return {text:shorten ? singleSentenceReply(recordingText) : recordingText,recordingText};
 }
 
 function speakConversationReply(text,recordingText,parentText,scene,options) {
-  const entry=createHistoryEntry(sessionId,parentText,text,scene);
+  const entry=options?.entry ?? createHistoryEntry(sessionId,parentText,text,scene);
+  if(parentText && options?.classifiedRoute)entry.classifiedRoute=options.classifiedRoute;
   if(recordingText!==text)entry.recordingText=recordingText;
   if(['hot','cold'].includes(options?.temperatureDirection))entry.temperatureDirection=options.temperatureDirection;
   return speakResponse(text,{...options,entry,recordingText});
 }
 
-async function speakResponse(text,{entry=null,revision=null,temperatureDirection=null,recordingText=text,historyReplay=false}={}) {
+async function speakResponse(text,{entry=null,revision=null,temperatureDirection=null,recordingText=text,historyReplay=false,isCurrent=null,interruptible=false}={}) {
   const epoch=conversationEpoch;
-  const speculative=revision!==null;
+  const speculative=revision!==null || isCurrent!==null;
   if(playbackReservation||speaking)return false;
   const reservation={epoch};
+  let finishPlayback;
+  reservation.finished=new Promise(resolve=>{finishPlayback=resolve;});
   if(!speculative){playbackReservation=reservation;setBusy(processing);}
   try{
   visualCue.preload(text,{recordingText,temperatureDirection});
   if (!ttsWorker || !ttsInfoCache || ttsWorkerSignature !== getTtsSignature()) await initVoice();
-  if (epoch !== conversationEpoch) return;
+  if(epoch!==conversationEpoch || (isCurrent && !isCurrent()))return;
+  if(interruptible && !supportsReplyInterruption())return false;
   // Re-read the user's experiment choice at each reply, not just at session
   // startup; this also covers changing Settings while a conversation is active.
   if(running && mic)persistentMicSession=canPlayConversationBgm()||persistentMicrophoneEnabled(appLocal);
-  const shouldReleaseMic=shouldReleaseMicrophoneForReply({running,hasMicrophone:Boolean(mic),persistent:persistentMicSession});
+  const keepMic=persistentMicSession || interruptible;
+  const shouldReleaseMic=shouldReleaseMicrophoneForReply({running,hasMicrophone:Boolean(mic),persistent:keepMic});
   if(running && mic)lastReplyMicMode=shouldReleaseMic?'restart':'persistent';
   updateMicContinuityStatus();
   let micReleased=false;
   let startedPlayback=false;
   // After committing playback, the original turn revision has been reset.
   // Only a session change can invalidate the playing reply and its cleanup.
-  const valid=()=>startedPlayback?epoch===conversationEpoch:isLiveTurn(revision,epoch);
+  const valid=()=>startedPlayback ? epoch===conversationEpoch :
+    isLiveTurn(revision,epoch) && (!isCurrent || isCurrent());
   if(!speculative && shouldReleaseMic){
     setState('thinking','AIが話す準備をしています','マイクを一時停止してスピーカー音量へ切り替えています。');
     await releaseMicrophoneForEmmaVoice();
@@ -2172,12 +2436,13 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
     recordHiddenPipelineEvent('reply-start');
   }
   const requestId=++requestSeq;
+  reservation.requestId=requestId;
   const cacheKey=audioCacheKey(text,recordingText,historyReplay);
   const ttsRequestStartedAt=diagnosticNow();
   audioQueues.set(requestId,{
     items:new Map(),next:0,total:0,playing:false,generationDone:false,
     resolve:null,reject:null,generationResolve:null,generationReject:null,
-    deferPlayback:speculative,revision,entry,started:false,text,recordingText,cacheKey,generated:[],temperatureDirection,
+    deferPlayback:speculative,revision,isCurrent,entry,started:false,text,recordingText,cacheKey,generated:[],temperatureDirection,
     ttsRequestStartedAt,firstChunkRecorded:false,firstAudioRecorded:false
   });
   const queue=audioQueues.get(requestId);
@@ -2208,6 +2473,8 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
       await generationReady;
       if(!audioQueues.has(requestId))await done;
       if(!valid()||playbackReservation||speaking)return;
+      if(interruptible && !supportsReplyInterruption())return false;
+      reservation.interruptible=interruptible;
       playbackReservation=reservation;setBusy(processing);
       // The microphone stays live throughout ASR, Semantic and TTS preparation.
       if(shouldReleaseMic){
@@ -2217,9 +2484,11 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
       if(!valid())return;
       // This candidate is now committed to playback. The next capture is a
       // new turn, not a continuation of words we have already answered.
-      speculativeEngineSnapshot=null;
-      turnRevisions.reset();
-      queue.revision=null;
+      if(revision!==null){
+        speculativeEngineSnapshot=null;
+        turnRevisions.reset();
+        queue.revision=null;
+      }
       processing=false;
       setBusy(false);
       speaking=true;
@@ -2231,6 +2500,7 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
       pumpAudio(requestId);
     }
     await done;
+    if(reservation.interrupted)return false;
     // Complete step 3 only after Emma's recorded audio actually finished.
     // A speculative turn's revision is intentionally reset when playback
     // commits, so the caller cannot reliably pass isLiveTurn(revision) here.
@@ -2246,10 +2516,10 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
     setState('error','AIの声でエラーが発生しました',friendlyError(error));
     throw error;
   }finally{
-    if(epoch===conversationEpoch && startedPlayback){
-      // An active microphone must never feed Emma's own playback into the next turn.
-      // Reset VAD before lifting the existing 'speaking' capture gate.
-      if(persistentMicSession && !micReleased)mic?.resetDetector?.();
+    if(epoch===conversationEpoch && startedPlayback && !reservation.interrupted){
+      // Reset the gated detector after ordinary replies. During interruptible
+      // replies it may already contain the beginning of the next turn.
+      if(!interruptible && keepMic && !micReleased)mic?.resetDetector?.();
       speaking=false;
       if(persistentMicSession && document.visibilityState==='hidden' && queue.next>0){
         hiddenReplies++;
@@ -2283,12 +2553,14 @@ async function speakResponse(text,{entry=null,revision=null,temperatureDirection
       return startedPlayback && queue.next>0;
   }
   if(!valid())return;
+  if(reservation.ducked)return startedPlayback && queue.next>0;
   if(running)setState('listening',`${getAiName()}が聞いています`,
     languageUI.language==='ja'?'いつもどおり日本語で赤ちゃんへ話しかけてください。':
       '選択した言語で赤ちゃんに話しかけてください。');
   else setState('idle','Emmaはおやすみ中','大きな「呼びかけを始める」から会話を再開できます。');
   return startedPlayback && queue.next>0;
   }finally{
+    finishPlayback();
     if(playbackReservation===reservation){
       playbackReservation=null;
       if(epoch===conversationEpoch){setBusy(processing);if(foregroundMicCheckPending)void checkForegroundMicrophone();}
@@ -2326,6 +2598,7 @@ async function pumpAudio(requestId) {
   q.items.delete(q.next);
   try {
     await playBlob(blob,requestId);
+    if(!audioQueues.has(requestId))return;
     q.next++;
     q.playing=false;
     pumpAudio(requestId);
@@ -2337,7 +2610,7 @@ async function pumpAudio(requestId) {
 }
 
 function conversationBgmEnabled() {
-  try {return appLocal.getItem(STORAGE.conversationBgm)==='true';}
+  try {return appLocal.getItem(STORAGE.conversationBgm)!=='false';}
   catch {return false;}
 }
 
@@ -2587,7 +2860,21 @@ async function playBlob(blob,requestId) {
   activeAudioSource=source;
   source.buffer=playbackBuffer;
   const gainNode=audioContext.createGain();
-  gainNode.gain.value=prerecorded ? 1 : calculatePlaybackGain(playbackBuffer);
+  const outputGain=prerecorded ? 1 : calculatePlaybackGain(playbackBuffer);
+  const reservation=playbackReservation;
+  gainNode.gain.value=outputGain;
+  if(reservation?.interruptible && reservation.requestId===requestId){
+    const gain=gainNode.gain;
+    const quietGain=outputGain*CONTINUOUS_DUCK_GAIN;
+    if(reservation.ducked)gain.value=quietGain;
+    reservation.duck=ducked=>{
+      const now=audioContext.currentTime;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(gain.value,now);
+      gain.linearRampToValueAtTime(ducked ? quietGain : outputGain,
+        now+(ducked ? CONTINUOUS_DUCK_SECONDS : CONTINUOUS_RESTORE_SECONDS));
+    };
+  }
   const analyser=audioContext.createAnalyser();
   analyser.fftSize=256;
   source.connect(gainNode).connect(analyser).connect(audioContext.destination);
@@ -2608,6 +2895,10 @@ async function playBlob(blob,requestId) {
   const ended=new Promise(resolve=>source.onended=resolve);
   if(durationMs!==undefined)source.start(0,0,durationMs/1000);
   else source.start();
+  if(reservation?.requestId===requestId && q?.entry){
+    reservation.canForceReply=true;
+    setBusy(false);
+  }
   const cueToken=visualCue.begin(q?.text,{recordingText:q?.recordingText,temperatureDirection:q?.temperatureDirection});
   if(q && !q.firstAudioRecorded){
     q.firstAudioRecorded=true;
@@ -2618,10 +2909,12 @@ async function playBlob(blob,requestId) {
   animate();
   // Only the speaking mouth stops here. The visual cue stays until the next parent utterance ends.
   try{await ended;}finally{visualCue.end(cueToken);}
-  if(activeAudioSource===source) activeAudioSource=null;
   cancelAnimationFrame(raf);
-  avatarMouthLevel='small';
-  renderAvatarFrame();
+  if(activeAudioSource===source || !activeAudioSource){
+    activeAudioSource=null;
+    avatarMouthLevel='small';
+    renderAvatarFrame();
+  }
 }
 
 function avatarFrameName() {
@@ -2828,7 +3121,8 @@ function setState(state,title,detail,{notice=false}={}) {
 
 function setBusy(value) {
   ui.busySpinner.classList.toggle('hidden',!value);
-  if(ui.manualReplyButton) ui.manualReplyButton.disabled=Boolean(value)||!running||Boolean(playbackReservation);
+  if(ui.manualReplyButton) ui.manualReplyButton.disabled=!canForceReply() ||
+    (Boolean(value)&&!playbackReservation?.canForceReply);
 }
 
 function showProgress(show,value=0,text='',detail='') {

@@ -58,7 +58,7 @@ export function createSemanticController({ engine, storage = localStorage, befor
       if(selectedMode==='lite'){client.cancel();updateStatus({message:'意味判定を無効にしたため汎用英文を使います。'});}
       else {publish();if(requested)await api.prepare({retry:true});}
     },
-    async respond(text, name, {isCurrent = () => true} = {}) {
+    async respond(text, name, {isCurrent = () => true, requireClassifiedInput = false} = {}) {
       const token=generation, enabled=api.enabled, mode=selectedMode;
       let prediction;
       if(enabled) {
@@ -73,7 +73,10 @@ export function createSemanticController({ engine, storage = localStorage, befor
       // No keyword fallback; unset interaction preference defaults to ON.
       // An explicit saved OFF remains OFF.
       const interactionEnabled = true; // Both Ruri axes are always active in public Lite.
-      lastResponse=engine.respondRuri(text,name,prediction?.topic, prediction?.interaction, interactionEnabled,prediction?.source,prediction?.temperatureDirection);
+      const response=engine.respondRuri(text,name,prediction?.topic,prediction?.interaction,
+        interactionEnabled,prediction?.source,prediction?.temperatureDirection,{requireClassifiedInput});
+      if(!response)return null;
+      lastResponse=response;
       // Store only template IDs and hashed phrase shingles, never what the parent said.
       try {
         if(typeof engine.exportReplyDiversityState==='function')

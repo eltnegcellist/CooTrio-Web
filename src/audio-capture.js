@@ -11,7 +11,7 @@ const BGM_WASM_ENGINES={
   speex:{
     label:'SpeexDSP',
     wasm:new URL('./vendor/speex-dsp/speex.wasm',import.meta.url),
-    worklet:new URL('../worklets/speex-pcm-capture-worklet.js',import.meta.url),
+    worklet:new URL('../worklets/speex-pcm-capture-worklet.js?v=continuous-echo-v1',import.meta.url),
   },
 };
 const stopStream=stream=>stream?.getTracks?.().forEach(track=>track.stop());
@@ -34,13 +34,14 @@ const safeMicError=error=>['NotAllowedError','NotReadableError','NotFoundError',
 export class EmmaMicrophone {
   constructor({ onState, onUtterance, shouldIgnore, onDiagnostic, endpointMode = 'silero', onWarning, onError,
     echoCancellation = false, bgmContext = null, aec3 = false, onAec3Failure = null,
-    speex = false, onSpeexFailure = null, onSpeechActivity = null }) {
+    speex = false, suppressPlaybackEcho = false, onSpeexFailure = null, onSpeechActivity = null }) {
     this.endpointMode = endpointMode;
     this.bgmContext = bgmContext;
     this.bgmReference = null;
     this.bgmWasmMode = speex ? 'speex' : aec3 ? 'aec3' : null;
     this.aec3Ready = false;
     this.speexReady = false;
+    this.suppressPlaybackEcho = suppressPlaybackEcho;
     this.onAec3Failure = onAec3Failure;
     this.onSpeexFailure = onSpeexFailure;
     this.onSpeechActivity = onSpeechActivity;
@@ -97,7 +98,7 @@ export class EmmaMicrophone {
           if(generation!==this.generation)return;
           bgmNode=new AudioWorkletNode(context,'emma-'+mode+'-pcm-capture',{
             numberOfInputs:2,channelCount:1,channelCountMode:'explicit',
-            processorOptions:{module:wasmModule}
+            processorOptions:{module:wasmModule,suppressPlaybackEcho:this.suppressPlaybackEcho}
           });
           const aecNode=bgmNode;
           // Own the provisional node before awaiting ready.

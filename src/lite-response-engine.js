@@ -1,6 +1,6 @@
 import {FREQUENCY_BANK} from './frequency/approved-bank.js';
 import {approvedTemperatureCandidates} from './frequency/temperature-english-candidates.js';
-import { selectRuriAxes, selectRuriCAxes, RURI_C_SOURCE, combinedCandidates } from './interaction/ruri-routing.js';
+import { selectRuriAxes, selectRuriCAxes, RURI_C_SOURCE, TOPIC_ACCEPT_PROBABILITY, TOPIC_ACCEPT_MARGIN, combinedCandidates } from './interaction/ruri-routing.js';
 import { selectE5Axes } from './multilingual/core.js';
 import { RuriReplyDiversity } from './interaction/diversity.js';
 import { selectInteraction, INTERACTION_REPLIES } from './interaction/response.js';
@@ -840,6 +840,32 @@ export function allLiteReplyGroupsForPhonemeAudit() {
 // Frozen pre-extension groups remain available only for historical planning audits.
 export function allLegacyLiteReplyGroupsForPhonemeAudit(){return Object.fromEntries(Object.entries(allLiteReplyGroupsForPhonemeAudit()).filter(([k])=>!Object.hasOwn(FREQUENCY_BANK.topics,k)));}
 
+// Keep a spoken reply's route for the whole sequence. In particular, an
+// interaction-only answer must not switch to an unused Topic prediction.
+export function continuousReplies({english, scene, topic, interaction, temperatureDirection}) {
+  const directional=topic==='temperature' ? approvedTemperatureCandidates(temperatureDirection,interaction) : null;
+  let replies;
+  if(scene.startsWith('combined:')){
+    replies=directional?.combined ?? combinedCandidates(topic,interaction);
+  }else if(scene.startsWith('interaction:')){
+    replies=INTERACTION_REPLIES[interaction];
+  }else{
+    replies=directional?.topics ?? findScene(scene)?.replies ?? GENERIC_REPLIES;
+  }
+  const unique=[...new Set([english,...(replies ?? [])])];
+  const next=unique.slice(1).map(english=>({english,scene}));
+  // Some approved pairs have just one clip. Continue with the same topic
+  // rather than repeating the one pair on every pass.
+  if(!next.length && scene.startsWith('combined:')){
+    const topicReplies=directional?.topics ?? findScene(topic)?.replies ?? [];
+    for(const alternate of new Set(topicReplies)){
+      if(alternate!==english)next.push({english:alternate,scene:topic});
+    }
+  }
+  next.push({english,scene});
+  return next;
+}
+
 export class LiteResponseEngine {
   constructor({diversityState=null} = {}) {
     this.diversity=new RuriReplyDiversity(diversityState);
@@ -853,11 +879,18 @@ export class LiteResponseEngine {
   // Sole live classification path: Topic and Interaction labels come exclusively
   // from their independent Ruri linear heads. Legacy respond() remains only for
   // diagnostic comparison of the old rule engine, never for live Lite playback.
-  respondRuri(transcript, spokenBabyName = "", topicPrediction = null, interactionPrediction = null, allowInteraction = true, source = 'ruri', temperaturePrediction = null) {
+  respondRuri(transcript, spokenBabyName = "", topicPrediction = null, interactionPrediction = null, allowInteraction = true, source = 'ruri', temperaturePrediction = null, { requireClassifiedInput = false } = {}) {
     const { topic, interaction } = source==='e5'
       ? selectE5Axes(topicPrediction,interactionPrediction,allowInteraction)
       : (source === RURI_C_SOURCE ? selectRuriCAxes : selectRuriAxes)(topicPrediction, interactionPrediction, allowInteraction);
     const scene = findScene(topic);
+    if(requireClassifiedInput && !scene && !Object.hasOwn(INTERACTION_REPLIES,interaction)){
+      // A rejected non-generic prediction also uses id='generic'. Check the
+      // raw top label and reuse the normal Topic confidence floor.
+      const confidentGeneric=(topicPrediction?.rawId ?? topicPrediction?.id)==='generic' &&
+        topicPrediction.probability>=TOPIC_ACCEPT_PROBABILITY && topicPrediction.margin>=TOPIC_ACCEPT_MARGIN;
+      if(!confidentGeneric)return null;
+    }
     // Only SHA-pinned, human-approved full 26-clip Qwen batches can replace
     // the established neutral temperature response pools.
     const directional=scene?.id==='temperature'?
