@@ -1,16 +1,22 @@
 // Install a complete new generation before replacing an existing active shell.
 // The fallback below can only read the currently activated, complete cache.
-const CACHE='cootrio-web-shell-public-v1.4.0';
-const SHELL=['./src/settings-sharing.js','./src/multilingual/additional-translations.js','./src/multilingual/additional-about.js','./src/multilingual/why-page.js','./src/visual-cue-settings.js','./src/visual-cue-controller.js','./src/visual-cue-catalog.js','./src/emma-background-cues.js','./src/multilingual/confirmation.js','./src/multilingual/operational-messages.js','./src/multilingual/core.js','./src/multilingual/performance.js','./src/multilingual/performance-controls.js','./src/multilingual/translations.js','./src/multilingual/ui.js','./src/settings-choice-buttons.js','./src/multilingual/about-page.js','./src/multilingual/client.js','./src/multilingual/worker.js','./src/multilingual/assets.js','./src/multilingual/assets.json','./src/multilingual/semantic-client.js','./src/multilingual/specialist-asr.js','./src/multilingual/vosk-asr.js','./src/multilingual/vosk-models.js','./src/multilingual/vosk-archive.js','./src/multilingual/vosk-archive-worker.js','./src/multilingual/sensevoice-asr.js','./src/multilingual/sensevoice-worker.js','./src/multilingual/pengcheng-asr.js','./src/multilingual/pengcheng-worker.js','./src/prerecorded-voice.js?v=20261021-audio-recovery-v2','./src/prerecorded-voice.js','./assets/voice-1202/manifest.json','./src/semantic/panel.js','./src/semantic/controller.js','./src/semantic/core.js','./src/semantic/client.js','./src/semantic/worker.js','./src/semantic/download.js', './src/semantic/tokenize.js','./src/semantic-assets-manifest.json','./src/conversation-history.js','./src/feature-screens.js','./src/app-navigation.js','./shared/play-topics.json','./','./index.html','./topic-guide.html','./src/multilingual/topic-guide.js','./src/multilingual/topic-guide-examples.js','./reset.html','./styles.css','./manifest.webmanifest','./manifest.intl.webmanifest','./icons/mitsukotoba-baby-abc-v2-192.png','./assets/mitsukotoba-parent.png','./assets/mitsukotoba-baby.png','./assets/mitsukotoba-ai.png','./assets/emma-face/emma-face-idle-open.svg','./assets/emma-face/emma-face-idle-half.svg','./assets/emma-face/emma-face-idle-closed.svg','./assets/emma-face/emma-face-sleep.svg','./assets/emma-face/emma-face-talk-small.svg','./assets/emma-face/emma-face-talk-medium.svg','./assets/emma-face/emma-face-talk-large.svg','./assets/emma-face/emma-face-talk-small-half.svg','./assets/emma-face/emma-face-talk-small-closed.svg','./assets/emma-face/emma-face-talk-medium-half.svg','./assets/emma-face/emma-face-talk-medium-closed.svg','./assets/emma-face/emma-face-talk-large-half.svg','./assets/emma-face/emma-face-talk-large-closed.svg','./src/resume-greeting.js','./src/app.js','./src/microphone-continuity.js','./src/asr-worker.js','./src/moonshine-keyterm-bias.js','./src/asr-client.js','./src/turn-revisions.js','./src/emma-color-palettes.js','./src/resumable-download.js','./src/moonshine-module.js','./src/audio-capture.js','./src/silero-capture.js','./src/silero-endpoint.js','./src/silero-worker.js','./src/lite-response-engine.js','./src/interaction/diagnostics.js','./src/interaction/diversity.js','./src/interaction/frequent-replies.js','./src/interaction/supplemental-replies.js','./src/interaction/ruri-routing.js','./src/interaction/response.js','./src/lite-topic-matcher.js','./src/lite-phonetic-scene-matcher.js','./src/tts-worker.js','./worklets/pcm-capture-worklet.js'];
+const CACHE='cootrio-web-shell-v262-v145';
+const SHELL=['./src/settings-sharing.js','./src/multilingual/additional-translations.js','./src/multilingual/additional-about.js','./src/multilingual/why-page.js','./src/visual-cue-settings.js','./src/visual-cue-controller.js','./src/visual-cue-catalog.js','./src/emma-background-cues.js','./src/multilingual/confirmation.js','./src/multilingual/operational-messages.js','./src/multilingual/core.js','./src/multilingual/performance.js','./src/multilingual/performance-controls.js','./src/multilingual/translations.js','./src/multilingual/ui.js','./src/settings-choice-buttons.js','./src/multilingual/about-page.js','./src/multilingual/client.js','./src/multilingual/worker.js','./src/multilingual/assets.js','./src/multilingual/assets.json','./src/multilingual/semantic-client.js','./src/multilingual/specialist-asr.js','./src/multilingual/vosk-asr.js','./src/multilingual/vosk-models.js','./src/multilingual/vosk-archive.js','./src/multilingual/vosk-archive-worker.js','./src/multilingual/pengcheng-asr.js','./src/multilingual/pengcheng-worker.js','./src/prerecorded-voice.js?v=20261021-audio-recovery-v2','./src/prerecorded-voice.js','./assets/voice-1202/manifest.json','./src/semantic/panel.js','./src/semantic/controller.js','./src/semantic/core.js','./src/semantic/client.js','./src/semantic/worker.js','./src/semantic/download.js', './src/semantic/tokenize.js','./src/semantic-assets-manifest.json','./src/conversation-history.js','./src/feature-screens.js','./src/app-navigation.js','./shared/play-topics.json','./','./index.html','./topic-guide.html','./src/multilingual/topic-guide.js','./src/multilingual/topic-guide-examples.js','./reset.html','./styles.css','./manifest.webmanifest','./manifest.intl.webmanifest','./icons/mitsukotoba-baby-abc-v2-192.png','./assets/mitsukotoba-parent.png','./assets/mitsukotoba-baby.png','./assets/mitsukotoba-ai.png','./assets/emma-face/emma-face-idle-open.svg','./assets/emma-face/emma-face-idle-half.svg','./assets/emma-face/emma-face-idle-closed.svg','./assets/emma-face/emma-face-sleep.svg','./assets/emma-face/emma-face-talk-small.svg','./assets/emma-face/emma-face-talk-medium.svg','./assets/emma-face/emma-face-talk-large.svg','./assets/emma-face/emma-face-talk-small-half.svg','./assets/emma-face/emma-face-talk-small-closed.svg','./assets/emma-face/emma-face-talk-medium-half.svg','./assets/emma-face/emma-face-talk-medium-closed.svg','./assets/emma-face/emma-face-talk-large-half.svg','./assets/emma-face/emma-face-talk-large-closed.svg','./src/resume-greeting.js','./src/app.js','./src/microphone-continuity.js','./src/asr-worker.js','./src/moonshine-keyterm-bias.js','./src/asr-client.js','./src/turn-revisions.js','./src/emma-color-palettes.js','./src/resumable-download.js','./src/moonshine-module.js','./src/audio-capture.js','./src/silero-capture.js','./src/silero-endpoint.js','./src/silero-worker.js','./src/lite-response-engine.js','./src/interaction/diagnostics.js','./src/interaction/diversity.js','./src/interaction/frequent-replies.js','./src/interaction/supplemental-replies.js','./src/interaction/ruri-routing.js','./src/interaction/response.js','./src/lite-topic-matcher.js','./src/lite-phonetic-scene-matcher.js','./src/tts-worker.js','./worklets/pcm-capture-worklet.js'];
 // Complete the transitive static ES module graph of src/app.js. These imports
 // must survive a first-visit offline restart even before an online reload has
 // let the controlling SW observe and cache dynamic network requests.
-SHELL.push('./src/semantic/controller.js?v=grouped-history','./src/lite-response-engine.js?v=grouped-history-r2',
+SHELL.push('./src/semantic/controller.js?v=grouped-history','./src/lite-response-engine.js?v=short-20261213',
+  './src/audio-capture.js?v=short-20261213','./src/microphone-continuity.js?v=resume-v145',
+  './worklets/pcm-capture-worklet.js?v=resume-v145','./worklets/bgm-pcm-capture-worklet.js?v=resume-v145',
+  './worklets/aec3-pcm-capture-worklet.js?v=resume-v145','./worklets/speex-pcm-capture-worklet.js?v=resume-v145',
+  './src/multilingual/developer-translations.js?v=resume-v145',
+  './src/audio-diagnostics.js','./src/playback-echo-guard.js',
   './src/reply-display-hint.js','./src/vendor/moonshine/asset-downloader.js',
   './src/vendor/moonshine/errors.js','./src/multilingual/acft-model-store.js',
   './src/multilingual/acft-client.js','./src/multilingual/acft-window-policy.js',
   './src/multilingual/developer-translations.js');
 SHELL.push('./src/multilingual/local-semantic-assets.js');
+SHELL.push('./src/silero-capture.js?v=short-20261213','./src/silero-endpoint.js?v=short-20261213','./src/turn-revisions.js?v=short-20261213');
 // The existing single-file ACFT runtime is small enough to ship offline.
 // Its loader checks SRI; the imported 264 MB model stays opt-in.
 SHELL.push('./multilingual-assets/runtime/acft-whispercpp.js');
@@ -18,12 +24,14 @@ SHELL.push('./src/black-screen-mode.js','./assets/mitsukotoba-ai.png?v=20260930-
   './assets/mitsukotoba-baby.png?v=20260930-layout-r7','./assets/mitsukotoba-parent.png?v=20260930-layout-r7');
 SHELL.push('./src/emma-voice-selection.js','./src/a3-voice-release.js',
   './src/prerecorded-voice.js?v=a3-v6','./src/tts-worker.js?v=a3-v6','./assets/voice-a3/manifest.json?v=4',
-  './src/a3-voice-release.js?v=4','./src/feature-screens.js?v=grouped-history','./src/a3-sentence-excerpts.js?v=1');
-SHELL.push('./src/multilingual/ui.js?v=20261207-grouped-history','./src/app.js?v=20261207-grouped-history-r2',
-  './src/multilingual/translations.js?v=20261207-grouped-history','./src/multilingual/additional-translations.js?v=20261207-grouped-history','./styles.css?v=20261207-grouped-history-r2',
+  './src/a3-voice-release.js?v=4','./src/feature-screens.js?v=playback-20261213','./src/a3-sentence-excerpts.js?v=1');
+SHELL.push('./src/multilingual/ui.js?v=20261212-v1.4.5','./src/app.js?v=20261213-v145-r2',
+  './src/multilingual/translations.js?v=20261212-v1.4.5','./src/multilingual/additional-translations.js?v=20261212-v1.4.5','./styles.css?v=20261213-v145-r2',
   './src/emma-bgm.js?v=speex-bgm-r1','./src/audio-capture.js?v=speex-bgm-r1',
   './src/audio-capture.js?v=continuous-echo-v1','./src/speex-echo-canceller.js?v=continuous-echo-v1',
   './worklets/speex-pcm-capture-worklet.js?v=continuous-echo-v1',
+  './src/speex-echo-canceller.js?v=speex-16k-v2',
+  './worklets/speex-pcm-capture-worklet.js?v=speex-16k-v2',
   './src/speex-echo-canceller.js','./src/vendor/speex-dsp/speex.wasm',
   './worklets/speex-pcm-capture-worklet.js','./licenses/speex/SPEEX-KMP-MIT.txt',
   './licenses/speex/XIPH-BSD.txt','./licenses/speex/PROVENANCE.json',
@@ -171,7 +179,6 @@ SHELL.push(
   "./assets/visual-cue/frequency-stills/revisions-20261108-front/come-closer-poster.webp"
 );
 
-SHELL.push(...["./assets/experimental-aec3/LICENSE", "./assets/experimental-aec3/THIRD-PARTY-NOTICES.md", "./assets/experimental-aec3/index.js", "./assets/experimental-aec3/webrtc-audio-processing.wasm"]);
 self.addEventListener('install',event=>event.waitUntil(
   caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())
 ));
@@ -240,7 +247,6 @@ self.addEventListener('fetch',event=>{
   // Silero has its own SHA-256-verified model cache in the VAD worker.
   // Avoid a second, unverified copy in the shell cache.
   if(url.pathname.includes('/assets/vad/') ||
-     url.pathname.includes('/src/vendor/sherpa-sensevoice-1.12.32/') ||
      url.pathname.includes('/src/vendor/sherpa-pengcheng-1.12.32-th/')) {
     event.respondWith(fetch(event.request).then(withIsolationHeaders));
     return;

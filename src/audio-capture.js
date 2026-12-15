@@ -1,4 +1,4 @@
-import { SileroCaptureDetector } from './silero-capture.js';
+import { SileroCaptureDetector } from './silero-capture.js?v=short-20261213';
 
 const MIC_REQUEST={audio:{channelCount:1,echoCancellation:false,
   noiseSuppression:false,autoGainControl:false},video:false};
@@ -6,12 +6,12 @@ const BGM_WASM_ENGINES={
   aec3:{
     label:'AEC3',
     wasm:new URL('../assets/experimental-aec3/webrtc-audio-processing.wasm',import.meta.url),
-    worklet:new URL('../worklets/aec3-pcm-capture-worklet.js',import.meta.url),
+    worklet:new URL('../worklets/aec3-pcm-capture-worklet.js?v=resume-v145',import.meta.url),
   },
   speex:{
     label:'SpeexDSP',
     wasm:new URL('./vendor/speex-dsp/speex.wasm',import.meta.url),
-    worklet:new URL('../worklets/speex-pcm-capture-worklet.js?v=continuous-echo-v1',import.meta.url),
+    worklet:new URL('../worklets/speex-pcm-capture-worklet.js?v=resume-v145',import.meta.url),
   },
 };
 const stopStream=stream=>stream?.getTracks?.().forEach(track=>track.stop());
@@ -31,20 +31,46 @@ function releaseWorklet(node){
 const safeMicError=error=>['NotAllowedError','NotReadableError','NotFoundError',
   'AbortError','NotSupportedError','SecurityError','TimeoutError'].includes(error?.name)
   ? error.name : 'Error';
+export const DEFAULT_SOFT_INPUT_GAIN = 2.5;
+
+export function applySoftInputGain(frame, gain = DEFAULT_SOFT_INPUT_GAIN) {
+  if (!frame?.length || !Number.isFinite(gain) || gain <= 1) return frame;
+  const k = gain - 1;
+  const out = new Float32Array(frame.length);
+  for (let i = 0; i < frame.length; i++) {
+    const x = frame[i];
+    const ax = x < 0 ? -x : x;
+    out[i] = (gain * x) / (1 + k * ax);
+  }
+  return out;
+}
+
 export class EmmaMicrophone {
   constructor({ onState, onUtterance, shouldIgnore, onDiagnostic, endpointMode = 'silero', onWarning, onError,
     echoCancellation = false, bgmContext = null, aec3 = false, onAec3Failure = null,
-    speex = false, suppressPlaybackEcho = false, onSpeexFailure = null, onSpeechActivity = null }) {
+    speex = false, suppressPlaybackEcho = false, onSpeexFailure = null, onSpeechActivity = null,
+    clockNowMs = null, isPlaybackActive = null, inputGain = DEFAULT_SOFT_INPUT_GAIN, getPlaybackContext = null,
+    allowShortSpeech = false }) {
     this.endpointMode = endpointMode;
+    this.allowShortSpeech = allowShortSpeech;
     this.bgmContext = bgmContext;
+    this.getPlaybackContext = getPlaybackContext;
+    this.sharedContext = Boolean(bgmContext);
+    this.playbackGate = null;
+    this.lastResume = null;
     this.bgmReference = null;
     this.bgmWasmMode = speex ? 'speex' : aec3 ? 'aec3' : null;
     this.aec3Ready = false;
     this.speexReady = false;
+    this.speexResEnabled = false;
+    this.captureSampleRate = 0;
+    this.inputGain = Number.isFinite(inputGain) && inputGain >= 1 ? inputGain : 1;
     this.suppressPlaybackEcho = suppressPlaybackEcho;
     this.onAec3Failure = onAec3Failure;
     this.onSpeexFailure = onSpeexFailure;
     this.onSpeechActivity = onSpeechActivity;
+    this.clockNowMs = clockNowMs;
+    this.isPlaybackActive = isPlaybackActive;
     this.sileroSpeechActive = false;
     this.micRequest={...MIC_REQUEST,audio:{...MIC_REQUEST.audio,echoCancellation}};
     this.onWarning = onWarning;
@@ -74,7 +100,11 @@ export class EmmaMicrophone {
     catch(error) { if(generation === this.generation) this.generation++; throw error; }
     if(generation !== this.generation) return;
     this.stream = stream;
-    const context = this.context = this.bgmContext ?? new AudioContext({ latencyHint: 'interactive' });
+    const shared = this.bgmContext ?? this.getPlaybackContext?.();
+    this.sharedContext = Boolean(shared);
+    const context = this.context = shared ?? new AudioContext({ latencyHint: 'interactive' });
+    this.captureSampleRate = context.sampleRate;
+    this.speexResEnabled = false;
     if (['suspended','interrupted'].includes(this.context.state)) {
       await withTimeout(
         this.context.resume(),
@@ -97,19 +127,20 @@ export class EmmaMicrophone {
           await withTimeout(context.audioWorklet.addModule(engine.worklet),12000,engine.label+' processor unavailable');
           if(generation!==this.generation)return;
           bgmNode=new AudioWorkletNode(context,'emma-'+mode+'-pcm-capture',{
-            numberOfInputs:2,channelCount:1,channelCountMode:'explicit',
-            processorOptions:{module:wasmModule,suppressPlaybackEcho:this.suppressPlaybackEcho}
+            numberOfInputs:2,channelCount:1,channelCountMode:'explicit',channelInterpretation:'speakers',
+            processorOptions:{module:wasmModule,resEnabled:false}
           });
           const aecNode=bgmNode;
           // Own the provisional node before awaiting ready.
           this.bgmReference=aecNode;
           let cancelInit;
+          let readyInfo=null;
           try {
-            await withTimeout(new Promise((resolve,reject)=>{
+            readyInfo=await withTimeout(new Promise((resolve,reject)=>{
               cancelInit=()=>reject(Error('Audio worklet initialization cancelled'));
               this.cancelBgmInit=cancelInit;
               aecNode.port.onmessage=event=>{
-                if(event.data?.type==='ready')resolve();
+                if(event.data?.type==='ready')resolve(event.data);
                 else if(event.data?.type===mode+'-error')reject(Error(event.data.message||engine.label+' failed'));
               };
               aecNode.onprocessorerror=()=>reject(Error(engine.label+' processor failed'));
@@ -120,13 +151,18 @@ export class EmmaMicrophone {
           if(generation!==this.generation){releaseWorklet(aecNode);return;}
           this.aec3Ready=mode==='aec3';
           this.speexReady=mode==='speex';
+          if(mode==='speex'){
+            if(Number.isFinite(readyInfo?.outputSampleRate) && readyInfo.outputSampleRate>=8000)
+              this.captureSampleRate=readyInfo.outputSampleRate;
+            this.speexResEnabled=Boolean(readyInfo?.resEnabled);
+          }
         } else {
           await withTimeout(context.audioWorklet.addModule(
-            new URL('../worklets/bgm-pcm-capture-worklet.js',import.meta.url)),
+            new URL('../worklets/bgm-pcm-capture-worklet.js?v=resume-v145',import.meta.url)),
             5000,'BGM echo filter did not load');
           if(generation!==this.generation)return;
           bgmNode=new AudioWorkletNode(context,'emma-bgm-pcm-capture',{
-            numberOfInputs:2,channelCount:1,channelCountMode:'explicit'
+            numberOfInputs:2,channelCount:1,channelCountMode:'explicit',channelInterpretation:'speakers'
           });
         }
         this.bgmReference=bgmNode;
@@ -135,6 +171,8 @@ export class EmmaMicrophone {
         if(generation!==this.generation)return;
         bgmNode=null;
         this.bgmReference=null;
+        this.captureSampleRate=context.sampleRate;
+        this.speexResEnabled=false;
         this.onDiagnostic?.('bgm-echo-filter-unavailable',{name:safeMicError(error)});
         this.handleBgmEchoFailure(error);
         // Fail closed: continue raw microphone capture, but never play BGM.
@@ -142,7 +180,7 @@ export class EmmaMicrophone {
     }
     try {
       if (!bgmNode) await withTimeout(
-        context.audioWorklet.addModule(new URL('../worklets/pcm-capture-worklet.js', import.meta.url)),
+        context.audioWorklet.addModule(new URL('../worklets/pcm-capture-worklet.js?v=resume-v145', import.meta.url)),
         15000,
         'マイク音声処理の読み込みが完了しませんでした。ページを再読み込みして、もう一度お試しください。'
       );
@@ -153,12 +191,16 @@ export class EmmaMicrophone {
       throw error;
     }
     if(generation !== this.generation) return;
+    const captureRate = this.captureSampleRate || context.sampleRate;
     if(this.endpointMode === 'silero') {
       try {
         this.vadAbort=new AbortController();
         const detector=await SileroCaptureDetector.create({
           signal:this.vadAbort.signal,
-          sampleRate:context.sampleRate,
+          sampleRate:captureRate,
+          allowShortSpeech:this.allowShortSpeech,
+          clockNowMs:this.clockNowMs || (()=>performance.now()),
+          isPlaybackActive:this.isPlaybackActive || (()=>false),
           onDiagnostic:details=>{if(generation===this.generation)this.onDiagnostic?.('vad-worker',details);},
           onResult:result=>{if(generation===this.generation && !this.shouldIgnore?.())this.handleResult(result);},
           onError:error=>{if(generation===this.generation)this.onError?.(error);}
@@ -181,6 +223,10 @@ export class EmmaMicrophone {
       if(generation!==this.generation || this.context!==context)return;
       if(this.bgmWasmMode && event.data?.type===this.bgmWasmMode+'-error'){
         this.handleBgmEchoFailure(Error(event.data.message||'Echo cancellation failed'));
+      } else if(event.data?.type==='worklet-stats'){
+        this.onDiagnostic?.('worklet-stats',event.data);
+      } else if(event.data?.pcm instanceof Float32Array) {
+        this.handleFrame(event.data.pcm, event.data.firstFrame);
       } else if(event.data instanceof Float32Array) this.handleFrame(event.data);
     };
     if(bgmNode && this.bgmWasmMode) {
@@ -207,7 +253,33 @@ export class EmmaMicrophone {
     this.onSpeechActivity?.(active);
   }
 
-  handleFrame(frame) {
+  // firstFrame and endFrame both use the shared AudioContext sample clock,
+  // independent of MessagePort delivery order relative to source.onended.
+  schedulePlaybackGate(source, seconds) {
+    const ctx=this.context;
+    this.lastResume=null;
+    if(!ctx || source.context!==ctx || !Number.isFinite(seconds) || seconds<=0)return;
+    const rate=ctx.sampleRate;
+    // Schedule two render quanta ahead, so source.start can reach the audio thread.
+    const startFrame=Math.round(ctx.currentTime*rate)+256;
+    this.resetDetector();
+    this.playbackGate={source,endFrame:startFrame+Math.round(seconds*rate),frames:[],samples:0,manual:false};
+    return startFrame/rate;
+  }
+
+  shortenPlaybackGate(source) {
+    const gate=this.playbackGate;
+    if(!gate || gate.source!==source || !this.context)return;
+    gate.endFrame=Math.min(gate.endFrame,Math.round(this.context.currentTime*this.context.sampleRate));
+    gate.manual=true;
+  }
+
+  hasSpeechCandidate() {
+    return Boolean(this.vad.policy?.onset || this.vad.policy?.inSpeech ||
+      this.vad.inSpeech || this.vad.aboveSince);
+  }
+
+  handleFrame(frame, firstFrame) {
     if(!this.context)return;
     let power=0;
     for(const sample of frame)power+=sample*sample;
@@ -215,14 +287,53 @@ export class EmmaMicrophone {
     this.captureStats.frames++;this.captureStats.samples+=frame.length;
     this.captureStats.lastRms=rms;this.captureStats.peakRms=Math.max(this.captureStats.peakRms,rms);
     if(rms>0)this.captureStats.nonzeroFrames++;
-    const ignored=Boolean(this.shouldIgnore?.());
+    const blocked=Boolean(this.shouldIgnore?.());
+    const gate=this.playbackGate;
+    const rate=this.captureSampleRate || this.context.sampleRate;
+    const timed=gate && Number.isFinite(firstFrame);
+    const skip=timed ? Math.max(0,Math.round((gate.endFrame-firstFrame)*rate/this.context.sampleRate)) : 0;
+    const ignored=blocked || skip>=frame.length;
     this.onDiagnostic?.('frame',{rms,samples:frame.length,ignored});
-    if (ignored) {
+    if(gate){
+      // Discard even a late-delivered playback block. Only the suffix AFTER
+      // the boundary may survive, including a boundary inside a render block.
+      if(skip>=frame.length)return;
+      if(skip>0)frame=frame.slice(skip);
+      if(blocked){
+        // onended can be delayed by work on the UI thread. Hold at most
+        // 500 ms of post-playback input in memory until the app is ready.
+        if(timed){
+          // Keep the queued audio contiguous even on a prolonged UI stall.
+          while(gate.frames.length && gate.samples+frame.length>rate*.5){
+            gate.samples-=gate.frames.shift().length;
+          }
+          gate.frames.push(frame);
+          gate.samples+=frame.length;
+        }
+        return;
+      }
+      this.playbackGate=null;
+      const firstSampleMs=timed
+        ? 1000*(firstFrame/this.context.sampleRate+(skip-gate.samples)/rate) : null;
+      if(timed)this.vad.syncClockAnchor?.(firstSampleMs);
+      this.lastResume={
+        manual:gate.manual,
+        bufferedMs:Math.round(1000*gate.samples/rate),
+        gapMs:timed ? Math.max(0,Math.round(firstSampleMs-1000*gate.endFrame/this.context.sampleRate)) : null
+      };
+      for(const saved of gate.frames)this.feedDetector(saved,rate);
+    }
+    if (blocked) {
       this.vad.resetSpeechOnly();
       this.setSileroSpeechActive(false);
       return;
     }
-    const result = this.vad.push(frame, this.context.sampleRate, performance.now());
+    this.feedDetector(frame,rate);
+  }
+
+  feedDetector(frame,rate) {
+    const vadFrame = this.inputGain > 1 ? applySoftInputGain(frame, this.inputGain) : frame;
+    const result = this.vad.push(vadFrame, rate, performance.now());
     this.handleResult(result);
   }
 
@@ -252,6 +363,7 @@ export class EmmaMicrophone {
       const oldStream=this.stream,oldSource=this.source;
       // A new capture may become active after a quiet period; reset partial VAD.
       this.vad.resetSpeechOnly();
+      this.playbackGate=null;
       this.setSileroSpeechActive(false);
       this.source=nextSource;
       this.stream=nextStream;
@@ -273,13 +385,18 @@ export class EmmaMicrophone {
   }
 
   getVADDiagnostics() {
-    return this.vad instanceof SileroCaptureDetector
+    return this.vad.backend==='silero'
       ? this.vad.getDiagnostics() : {backend:'legacy'};
   }
 
   getDiagnostics() {
     const tracks=this.stream?.getAudioTracks?.()||[];
-    return {...this.captureStats,contextState:this.context?.state||'closed',
+    return {...this.captureStats,
+      resumeTrigger:this.lastResume ? (this.lastResume.manual?'stop':'natural') : 'unmeasured',
+      resumeBufferedMs:this.lastResume?.bufferedMs??'unmeasured',
+      resumeInputGapMs:this.lastResume?.gapMs??'unmeasured',
+      contextState:this.context?.state||'closed',
+      captureSampleRate:this.captureSampleRate||this.context?.sampleRate||0,
       liveTracks:tracks.filter(track=>track.readyState==='live').length,
       mutedTracks:tracks.filter(track=>track.muted).length};
   }
@@ -293,22 +410,35 @@ export class EmmaMicrophone {
       return;
     }
     if (result.event === 'speech-start') {
-      if(this.vad instanceof SileroCaptureDetector) this.setSileroSpeechActive(true);
+      if(this.vad.backend==='silero') this.setSileroSpeechActive(true);
       this.onDiagnostic?.('speech-start');
       this.onState?.('endpoint');
     }
     if (result.event === 'utterance') {
-      this.setSileroSpeechActive(false);
-      const downsampled = resampleLinear(result.audio, this.context.sampleRate, 16000);
+      const downsampled = resampleLinear(result.audio, this.captureSampleRate || this.context.sampleRate, 16000);
       if (downsampled.length >= 16000 * 0.32) {
+        const nowMs = this.clockNowMs ? this.clockNowMs() : performance.now();
+        const durMs = (downsampled.length / 16000) * 1000;
+        const captureEndMs = Number.isFinite(result.captureEndMs) ? result.captureEndMs : nowMs;
+        const captureStartMs = Number.isFinite(result.captureStartMs) ? result.captureStartMs : captureEndMs - durMs;
+        const voicedEndMs = Number.isFinite(result.voicedEndMs) ? result.voicedEndMs : null;
         this.onDiagnostic?.('utterance');
-        this.onUtterance?.(downsampled);
+        this.onUtterance?.(downsampled, { captureStartMs, captureEndMs, voicedEndMs,
+          shortCandidate:result.shortCandidate===true,
+          // Only a sample-clock boundary proves all playback samples were discarded.
+          afterPlaybackGate:Number.isFinite(this.lastResume?.gapMs) });
+        this.setSileroSpeechActive(false);
       } else {
+        this.setSileroSpeechActive(false);
         // No ASR job owns the state for a discarded short endpoint.
         this.onState?.('listening',{discardedContinuation:true});
       }
       // An accepted utterance is now owned by the ASR caller.
     }
+  }
+
+  markPlaybackEnded() {
+    this.vad?.markPlaybackEnded?.();
   }
 
   resetDetector() {
@@ -321,7 +451,7 @@ export class EmmaMicrophone {
     const audio = this.vad.forceCurrentUtterance();
     this.setSileroSpeechActive(false);
     if (!audio || !audio.length) return null;
-    const downsampled = resampleLinear(audio, this.context.sampleRate, 16000);
+    const downsampled = resampleLinear(audio, this.captureSampleRate || this.context.sampleRate, 16000);
     if (downsampled.length < 16000 * 0.32) return null;
     this.onState?.('listening');
     return downsampled;
@@ -339,6 +469,7 @@ export class EmmaMicrophone {
 
   async stop() {
     this.generation++;
+    this.playbackGate=null;
     this.setSileroSpeechActive(false);
     this.vadAbort?.abort();
     this.vadAbort=null;
@@ -346,6 +477,8 @@ export class EmmaMicrophone {
     this.cancelBgmInit=null;
     this.aec3Ready=false;
     this.speexReady=false;
+    this.speexResEnabled=false;
+    this.captureSampleRate=0;
     releaseWorklet(this.node);
     releaseWorklet(this.bgmReference);
     this.bgmReference=null;
@@ -360,7 +493,7 @@ export class EmmaMicrophone {
     try{stopStream(stream);}catch{}
     try{this.vad.reset();}finally{
       try{this.vad.close?.();}finally{
-        if(context && !this.bgmContext && context.state!=='closed')await context.close();
+        if(context && !this.sharedContext && context.state!=='closed')await context.close();
       }
     }
   }

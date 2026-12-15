@@ -1119,6 +1119,16 @@ body{
 #homeScreen .bottom-bar #stopButton{grid-column:2;grid-row:1;}
 #homeScreen .bottom-bar #manualReplyButton,
 #homeScreen .bottom-bar #enableAudioButton{grid-column:1 / -1;}
+#homeScreen .bottom-bar #manualReplyButton.stop-and-listen-button{
+  background:linear-gradient(135deg,#fff4e6 0%,#ffe0b2 100%);
+  color:#7c2d12;
+  border:2px solid #ea580c;
+  box-shadow:0 4px 14px rgba(234,88,12,.24);
+  font-weight:900;
+}
+#homeScreen .bottom-bar #manualReplyButton.stop-and-listen-button:active{
+  transform:scale(.98);
+}
 .play-shortcut{
   min-width:72px;min-height:64px;border-radius:20px;
   border:1px solid var(--primary);background:#fff;color:var(--on-surface);
@@ -1377,8 +1387,27 @@ body{
 #homeScreen .screen-content.home-content{
   padding-bottom:calc(132px + env(safe-area-inset-bottom))!important;
 }
+/* Size the live illustration from the room left after the actual text and
+   buttons. Keep essential notices, translations and enlarged text scrollable. */
+#homeScreen[data-session="active"]{
+  display:grid;height:100dvh;grid-template-rows:minmax(0,1fr) auto;
+  grid-template-columns:minmax(0,1fr)
+}
+#homeScreen[data-session="active"] .bottom-bar{position:static}
+#homeScreen[data-session="active"] .bottom-bar button,
+#homeScreen[data-session="active"] .home-brand p{text-wrap:balance}
 #homeScreen[data-session="active"] .screen-content.home-content{
-  padding-bottom:calc(103px + env(safe-area-inset-bottom))!important;
+  display:flex;flex-direction:column;min-height:0;overflow-y:auto;
+  padding-bottom:10px!important
+}
+#homeScreen[data-session="active"] .home-content>:not(.avatar-wrap){flex:none}
+#homeScreen[data-session="active"] .app-topbar{margin-bottom:0}
+#homeScreen[data-session="active"] .avatar-wrap{
+  flex:1 1 0;min-height:140px;max-height:min(calc(84vw + 52px),424px);
+  grid-template-rows:minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr)
+}
+#homeScreen[data-session="active"] .avatar{
+  min-height:0;height:100%;width:auto;max-width:100%;aspect-ratio:1.05;align-self:stretch
 }
 /* Use the same switch for every binary setting; keep a visible keyboard focus ring. */
 #settingsScreen .switch input:focus-visible+span{

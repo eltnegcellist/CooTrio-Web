@@ -212,6 +212,13 @@ const SHORT_CAREGIVER_WORDS = new Set([
   "ごめん", "すき", "だめ", "できた", "もっと", "あった", "いたよ",
 ].map(normalize));
 
+// Very short detections need a complete Japanese word. Substring and length
+// heuristics for longer utterances would also admit incidental kana fragments.
+export function isShortCaregiverWord(raw) {
+  const word=normalize(String(raw||''));
+  return SHORT_CAREGIVER_WORDS.has(word) || MEANINGFUL_SHORT_FORMS.includes(word) || word==='お手手';
+}
+
 export function isMeaningfulUtterance(raw) {
   const value=normalize(String(raw||'').replaceAll('[不明]','').replaceAll('[unclear]',''));
   if(!value || value==='不明' || value==='unclear') return false;
@@ -879,15 +886,30 @@ export class LiteResponseEngine {
   // Sole live classification path: Topic and Interaction labels come exclusively
   // from their independent Ruri linear heads. Legacy respond() remains only for
   // diagnostic comparison of the old rule engine, never for live Lite playback.
-  respondRuri(transcript, spokenBabyName = "", topicPrediction = null, interactionPrediction = null, allowInteraction = true, source = 'ruri', temperaturePrediction = null, { requireClassifiedInput = false } = {}) {
-    const { topic, interaction } = source==='e5'
+  respondRuri(transcript, spokenBabyName = "", topicPrediction = null, interactionPrediction = null, allowInteraction = true, source = 'ruri', temperaturePrediction = null, { requireClassifiedInput = false, allowGenericInterrupt = false } = {}) {
+    const selectedAxes = source==='e5'
       ? selectE5Axes(topicPrediction,interactionPrediction,allowInteraction)
       : (source === RURI_C_SOURCE ? selectRuriCAxes : selectRuriAxes)(topicPrediction, interactionPrediction, allowInteraction);
+    let { topic, interaction } = selectedAxes;
+    if (requireClassifiedInput && source === RURI_C_SOURCE) {
+      // Interrupt-only confidence gate for Ruri-C: require stronger evidence to
+      // interrupt an active reply while preserving support-gated frequency extensions.
+      if (topic && !topicPrediction?.frequencyExtension) {
+        const prob = topicPrediction?.probability ?? 0;
+        const margin = topicPrediction?.margin ?? 0;
+        if (!(prob >= 0.35 && margin >= 0.10)) topic = null;
+      }
+      if (interaction && !interactionPrediction?.frequencyExtension) {
+        const prob = interactionPrediction?.probability ?? 0;
+        const margin = interactionPrediction?.margin ?? 0;
+        if (!(prob >= 0.35 && margin >= 0.08)) interaction = null;
+      }
+    }
     const scene = findScene(topic);
     if(requireClassifiedInput && !scene && !Object.hasOwn(INTERACTION_REPLIES,interaction)){
-      // A rejected non-generic prediction also uses id='generic'. Check the
-      // raw top label and reuse the normal Topic confidence floor.
-      const confidentGeneric=(topicPrediction?.rawId ?? topicPrediction?.id)==='generic' &&
+      // Block generic interruption during active specific-topic playback unless explicitly allowed.
+      const confidentGeneric=allowGenericInterrupt &&
+        (topicPrediction?.rawId ?? topicPrediction?.id)==='generic' &&
         topicPrediction.probability>=TOPIC_ACCEPT_PROBABILITY && topicPrediction.margin>=TOPIC_ACCEPT_MARGIN;
       if(!confidentGeneric)return null;
     }

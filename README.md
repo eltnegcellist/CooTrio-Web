@@ -24,6 +24,8 @@ The app path differs from the old site. You may need to download models again, g
 
 ### Releases
 
+v1.4.5 improves microphone continuity and continuous reply playback and uses Whisper Small q8 for Korean recognition.
+
 v1.4.0 adds continuous English replies with voice interruption. Conversation history groups replies under the original utterance and topic, with a replay button for each reply.
 
 v1.3.3 shows Emma sleeping before and after conversation, simplifies the welcome headline, and displays the version at the bottom of Settings.
@@ -61,6 +63,8 @@ Ruriモデルは[既存のruri_int8](https://github.com/eltnegcellist/ruri_int8)
 旧サイトとはアプリのパスが異なります。モデルの再取得、マイクの再許可、PWAの再インストールが必要になる場合があります。旧サイトの保存状態の引き継ぎは保証しません。
 
 ### リリース
+
+v1.4.5では、マイク入力の継続と連続応答を改善し、韓国語の音声認識をWhisper Small q8に変更しました。
 
 v1.4.0では、英語の連続再生と、発話による割り込みに対応しました。会話履歴には聞き取った言葉と話題を先頭に表示し、英語の返答を一つずつ聞き直せます。
 

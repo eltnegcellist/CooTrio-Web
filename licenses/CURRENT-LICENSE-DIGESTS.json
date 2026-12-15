@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-10-28",
+  "reviewedAt": "2026-12-06",
   "purpose": "Reference-only MD5 fingerprints of the pinned, unchanged source-license document bytes. MD5 is NOT a secure content-integrity or model-download checksum. Deployed model weights remain SHA-256 verified.",
   "webSourceCommit": "d3a4b3de0cb023ffc5805571868445640076609b",
   "documents": [

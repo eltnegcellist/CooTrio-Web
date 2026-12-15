@@ -1,6 +1,6 @@
 # Multilingual on-device components
 
-**Model/license inventory reviewed on 2026-10-28.** The full current
+**Model/license inventory updated on 2026-12-06 for Korean ASR.** The full current
 twelve-language production model list, separate semantic and speech
 models, recorded-audio generator and runtime dependencies are in
 `../CURRENT-MODEL-INVENTORY.json`.
@@ -12,7 +12,8 @@ A pinned upstream model-card commit may be older than 2026-10-28, because
 the actual app still uses those immutable model revisions. Do not edit the
 original model card or replace the weights merely to make its date newer.
 
-**SenseVoice licensing is not finally clarified for all use cases.**
+**Former Korean model.** SenseVoice is retained for research in Dev.
+Its licensing is not finally clarified for all use cases.
 The model weights refer to FunASR's separate model agreement, rather
 than the Sherpa-ONNX runtime's Apache-2.0 license. The exact ONNX
 conversion and commercial/redistribution scope remain open for
@@ -78,7 +79,13 @@ downloaded into ignored test outputs; only transcripts, predictions and metrics
 are retained in the research report. These are general read-speech samples,
 not evidence of caregiver-conversation accuracy.
 
-## Korean SenseVoice Small INT8
+## Current Korean Whisper Small q8
+
+Korean mode uses the pinned Xenova ONNX weights above, with Korean
+transcription selected explicitly. The reference MIT and Apache-2.0
+license texts remain included.
+
+## Historical Korean SenseVoice Small INT8
 
 - Model: FunAudioLLM / Alibaba SenseVoice Small, original model card:
   https://huggingface.co/FunAudioLLM/SenseVoiceSmall/tree/3847d57b6bdf2dd8875cb1508d2af43d80a16bf7
@@ -113,8 +120,7 @@ not evidence of caregiver-conversation accuracy.
   contains eSpeak-ng/Piper material is not used.
 - Models are downloaded and checksum-verified on the device, with chunked
   persistent storage. No model weights are committed to Git. Speech is not
-  uploaded. Only Korean mode instantiates this recognizer; there is no
-  Whisper or alternative-ASR fallback.
+  uploaded. The current app no longer instantiates this recognizer.
 
 ## Thai PengChengStarling (original source-license review 2026-10-27; inventory rechecked 2026-10-28)
 

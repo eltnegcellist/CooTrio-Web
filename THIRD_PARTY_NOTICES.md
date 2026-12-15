@@ -1,15 +1,14 @@
 # Third-Party Notices
 
-Updated: 2026-10-28 (current model/license inventory; pinned weights unchanged)
+Updated: 2026-12-06 (Korean ASR)
 
-## Reviewed production model inventory (2026-10-28)
+## Current production model inventory
 
 The current **twelve user-selectable speech-recognition modes** are:
 JA Moonshine Small Streaming; DE and ES Moonshine Small Streaming;
 ZH, AR, VI and TL Moonshine Tiny Streaming; FR and HI official Vosk Small
-0.22; KO SenseVoice Small INT8; TH PengChengStarling INT8; and EN
-multilingual Whisper Small. The fixed-language modes do not use Whisper
-as a fallback.
+0.22; KO Whisper Small q8 with Korean transcription fixed;
+TH PengChengStarling INT8; and EN multilingual Whisper Small.
 
 Additional model-bearing components include **Ruri v3 70M INT8** for
 Japanese semantic classification, **Multilingual E5 Small** for
@@ -28,7 +27,8 @@ display a newer date. The reference-only MD5 ledger is
 **MD5 is not used for model integrity; model assets are verified using
 pinned SHA-256 hashes.**
 
-**Important qualification — Korean SenseVoice.** The model weights use
+**Historical note — formerly adopted Korean SenseVoice.** This checkpoint is
+retired from the app. Its model weights use
 the separate FunASR Model Open Source License Agreement (retained v1.1),
 not the Sherpa runtime's Apache-2.0 license. The exact converted-weight
 permissions and scope are the subject of an unresolved license-owner

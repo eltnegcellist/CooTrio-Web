@@ -47,6 +47,13 @@ jobs:
                   echo "Accepted exact approved SpeexDSP notice entries."
                   continue
                 fi
+                # Exact separately reviewed Korean Whisper notice transition (no verifier changes).
+                if [[ "$path" == ".github/policy/legal-lock.json" ]] &&
+                   [[ "$(git rev-parse "$BASE_SHA:$path")" == "c2fe94db5fd505d1b901581a3c14b81813d09a93" ]] &&
+                   [[ "$(git hash-object "$path")" == "e64504b232cbd24eb2a11a79ea8c13d72e2260f6" ]]; then
+                  echo "Accepted exact reviewed Korean Whisper notice transition."
+                  continue
+                fi
                 echo "::error file=$path::Release policy changed. Stop and request a separate explicitly approved policy update."
                 exit 1
               fi

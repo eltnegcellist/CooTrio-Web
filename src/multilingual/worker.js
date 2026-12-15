@@ -14,11 +14,17 @@ async function initialize({threadPreference='auto',asrBackend='legacy'}={}) {
   const response=await fetch(new URL('./assets.json',import.meta.url));
   if(!response.ok)throw Error('Multilingual model manifest is missing');
   const manifest=await response.json();
-  const modelAssets=['acft','semantic-only'].includes(asrBackend)?manifest.assets.filter(item=>item.model==='e5'):manifest.assets;
+  const whisperOnly=asrBackend==='whisper-asr-only';
+  const modelAssets=whisperOnly
+    ?manifest.assets.filter(item=>item.model==='whisper')
+    :['acft','semantic-only'].includes(asrBackend)?manifest.assets.filter(item=>item.model==='e5'):manifest.assets;
+  const localAssets=whisperOnly
+    ?LOCAL_SEMANTIC_ASSETS.filter(item=>item.file.startsWith('runtime/'))
+    :LOCAL_SEMANTIC_ASSETS;
   // Model persistence alone is insufficient for offline conversations: the
   // runtime module/WASM and both unchanged classification heads must survive
   // a new Worker/browser process too. Keep the original Whisper model gate.
-  const cache=await prepareAssets({...manifest,assets:[...modelAssets,...LOCAL_SEMANTIC_ASSETS]},{progress});
+  const cache=await prepareAssets({...manifest,assets:[...modelAssets,...localAssets]},{progress});
   runtime=await import(new URL('../../multilingual-assets/runtime/transformers.mjs',import.meta.url));
   const {env,pipeline}=runtime;
   env.allowLocalModels=true;env.allowRemoteModels=false;env.useBrowserCache=false;env.useFSCache=false;
@@ -41,6 +47,7 @@ async function initialize({threadPreference='auto',asrBackend='legacy'}={}) {
   const opt=key=>({revision:manifest.models[key].revision,device:'wasm',dtype:'q8',local_files_only:true});
   progress({stage:'loading'});
   if(!['acft','semantic-only'].includes(asrBackend))recognizer=await pipeline('automatic-speech-recognition',manifest.models.whisper.id,opt('whisper'));
+  if(whisperOnly)return;
   extractor=await pipeline('feature-extraction',manifest.models.e5.id,opt('e5'));
   const base=new URL('../../multilingual-assets/heads/',import.meta.url);
   const config=await (await cache.match(new URL('config.json',base).href)).json(),buffers={};
@@ -73,7 +80,7 @@ async function detectLanguage(audio) {
 }
 async function handle(data) {
   preparing ||= initialize({threadPreference:data.threads,asrBackend:data.asrBackend}).catch(error=>{preparing=null;throw error;});await preparing;
-  if(data.type==='init')return {provider:'wasm',source:initializedBackend==='semantic-only'?'e5-only':recognizer?'whisper-small-e5':'acft-small-e5',ready:true,
+  if(data.type==='init')return {provider:'wasm',source:initializedBackend==='whisper-asr-only'?'whisper-small-asr-only':initializedBackend==='semantic-only'?'e5-only':recognizer?'whisper-small-e5':'acft-small-e5',ready:true,
     threads:effectiveThreads,isolated:self.crossOriginIsolated===true};
   if(data.type==='transcribe'){
     if(!recognizer)throw Error('Legacy Whisper transcription is disabled under the ACFT backend');
@@ -108,7 +115,7 @@ async function handle(data) {
     progress({stage:'asr-timing',timings});
     return {text:result.text.trim(),detectedLanguage:language,timings};
   }
-  if(data.type==='predict'){
+  if(data.type==='predict' && extractor){
     const start=performance.now();
     const features=await extractor('query: '+String(data.text),{pooling:'mean',normalize:true,truncation:true,max_length:512});
     try{

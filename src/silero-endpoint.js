@@ -1,18 +1,56 @@
-// Same fixed probability/onset policy as the Mac benchmark. No PCM filtering.
+// Standard onset and endpoint policy. The Japanese conversation can additionally
+// send a short candidate for transcript verification, never directly to speech.
 export class SileroEndpointPolicy {
-  constructor({ silenceMs = 1100 } = {}) { this.silenceMs = silenceMs; this.reset(); }
-  reset() { this.inSpeech=false; this.onset=0; this.voiced=0; this.silence=0; }
+  constructor({ silenceMs = 1100, allowShortSpeech = false } = {}) {
+    this.silenceMs=silenceMs;
+    this.allowShortSpeech=allowShortSpeech;
+    this.reset();
+  }
+  reset() {
+    this.inSpeech=false; this.onset=0; this.grace=0; this.voiced=0; this.silence=0;
+    this.recent=[]; this.shortBurst=false;
+  }
+  // A two-syllable call can dip between vowels. In six 32 ms frames,
+  // require five voiced frames, three above onset and one strong peak.
+  // Ignore isolated spikes and never join across a silent frame.
+  detectShortBurst(probability) {
+    if(probability<.25){this.recent.length=0;return false;}
+    this.recent.push(probability);
+    if(this.recent.length>6)this.recent.shift();
+    return probability>=.35 && this.recent.length>=5 &&
+      this.recent.some(p=>p>=.8) &&
+      this.recent.filter(p=>p>=.5).length>=3 &&
+      this.recent.filter(p=>p>=.35).length>=5;
+  }
   push(probability, count=512) {
     if(!Number.isFinite(probability)||probability<0||probability>1) throw Error('Invalid Silero probability');
     const voice=probability >= (this.inSpeech ? .35 : .5);
     if(!this.inSpeech) {
-      this.onset=voice ? this.onset+count : 0;
-      if(this.onset>=160*16) { this.inSpeech=true;this.voiced=this.onset;this.onset=0;this.silence=0;return 'speech-start'; }
+      if(voice) {
+        this.onset+=count;
+        this.grace=0;
+      } else if(probability>=.35 && this.onset>0 && this.grace===0) {
+        // 1-frame onset grace: hold onset across a single unvoiced consonant dip.
+        this.grace=1;
+      } else {
+        this.onset=0;
+        this.grace=0;
+      }
+      this.shortBurst=this.allowShortSpeech && count===512 && this.detectShortBurst(probability);
+      if(this.onset>=160*16 || this.shortBurst) {
+        this.inSpeech=true;this.voiced=Math.max(this.onset,160*16);
+        this.onset=0;this.grace=0;this.silence=0;return 'speech-start';
+      }
     } else if(voice) { this.voiced+=count;this.silence=0; }
     else {
       this.silence+=count;
-      if(this.voiced<450*16 && this.silence>=700*16) { this.reset();return 'cancel'; }
-      if(this.voiced>=450*16 && this.silence>=this.silenceMs*16) { this.reset();return 'utterance'; }
+      const short=this.voiced<450*16;
+      if(short && (!this.allowShortSpeech || (!this.shortBurst && this.voiced<256*16))) {
+        if(this.silence>=700*16) { this.reset();return 'cancel'; }
+      } else if(this.silence>=this.silenceMs*16) {
+        this.reset();
+        return short?'short-utterance':'utterance';
+      }
     }
     return 'none';
   }

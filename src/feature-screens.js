@@ -100,10 +100,11 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
   $('featureClose').addEventListener('click',requestClose);
   dialog.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
   dialog.addEventListener('close',()=>{if(!dialog.open&&kind&&!transitioning)void close();});
+  // Hiding the tab is not a request to close the player. Preserve both the
+  // chosen topic and the stop control for any replay still being prepared.
   document.addEventListener('visibilitychange',()=>{
-    if(!dialog.open||transitioning||!kind)return;
-    if(document.hidden){generation++;Promise.resolve().then(stop).catch(error=>console.warn('Feature stop failed',error));if(kind==='play')showTopics();}
-    else if(kind==='history')showHistory();
+    if(document.hidden||!dialog.open||transitioning||kind!=='history')return;
+    if(!isSpeaking()&&!body.querySelector('.history-replay[data-playing]'))showHistory();
   });
   async function open(type){
     const token=++lifecycle;
@@ -226,10 +227,11 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
             const replay=button('▶',async()=>{
               const stopping=replayId===entry.id;
               const ticket=++replayTicket;
-              if(replayButton){replayButton.textContent='▶';replayButton.setAttribute('aria-label','もう一度聞く');}
+              if(replayButton){delete replayButton.dataset.playing;replayButton.textContent='▶';replayButton.setAttribute('aria-label','もう一度聞く');}
               replayId=null;replayButton=null;
               if(stopping){await stop();return;}
               replayId=entry.id;replayButton=replay;
+              replay.dataset.playing='';
               replay.textContent='■';replay.setAttribute('aria-label','再生を停止');
               try {
                 await stop();
@@ -243,6 +245,7 @@ export function installFeatureScreens({stop,prepare,speak,history,isSpeaking,ava
               }finally{
                 if(token===generation&&ticket===replayTicket){
                   replayId=null;replayButton=null;
+                  delete replay.dataset.playing;
                   replay.textContent='▶';replay.setAttribute('aria-label','もう一度聞く');
                 }
               }

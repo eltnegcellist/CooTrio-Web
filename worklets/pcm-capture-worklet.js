@@ -15,7 +15,7 @@ class EmmaPcmCaptureProcessor extends AudioWorkletProcessor {
     const input = inputs[0];
     if (input && input[0] && input[0].length) {
       const copy = new Float32Array(input[0]);
-      this.port.postMessage(copy, [copy.buffer]);
+      this.port.postMessage({pcm:copy,firstFrame:currentFrame}, [copy.buffer]);
     }
     return true;
   }
