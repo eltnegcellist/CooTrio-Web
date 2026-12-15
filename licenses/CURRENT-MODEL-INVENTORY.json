@@ -1,22 +1,16 @@
 {
   "schemaVersion": 2,
-  "reviewedAt": "2026-10-28",
+  "reviewedAt": "2026-12-06",
   "product": "Mitsukotoba / CooTrio",
   "basis": {
     "webMain": "d3a4b3de0cb023ffc5805571868445640076609b",
     "androidMain": "2fbae0704840f1fe5f1832edd016584c8c23a020",
     "method": "Current production ASR route declarations, model pins, deployed runtime manifests, and publisher model-license references",
     "publishedModelCards": "Pinned source revisions are deliberately immutable; a two-week-old model-card commit date does not mean this audit was conducted two weeks ago",
-    "modelChange": "No model replacement or license-text modification. Keep existing SHA-256 model-asset verification.",
+    "modelChange": "Korean ASR now uses the existing pinned Whisper Small q8. SHA-256 asset verification is unchanged.",
     "md5": "MD5 fingerprints are non-security reference values for accompanying documents only, never model/download validation."
   },
   "warnings": [
-    {
-      "modelId": "sensevoice-small-ko-int8",
-      "status": "license-owner clarification pending",
-      "detail": "A distinct FunASR model-weights agreement applies, not the Sherpa Apache license. The rights for specific ONNX conversion, weight redistribution, use and automatically revised terms are not conclusively settled by repository metadata; avoid asserting unconditional commercial permission.",
-      "source": "https://github.com/modelscope/FunASR/issues/3715"
-    },
     {
       "modelId": "pengchengstarling-th",
       "status": "source-model grant with downstream metadata caveat",
@@ -88,18 +82,16 @@
     },
     {
       "locale": "ko",
-      "engine": "SenseVoice",
-      "model": "SenseVoice Small INT8",
-      "modelId": "sensevoice-small-ko-int8",
-      "license": "FunASR Model Open Source License Agreement v1.1 (model weights; not Sherpa Apache-2.0)",
-      "publisher": "FunAudioLLM / Alibaba; ONNX conversion by Fangjun Kuang",
-      "source": "https://huggingface.co/FunAudioLLM/SenseVoiceSmall/tree/3847d57b6bdf2dd8875cb1508d2af43d80a16bf7",
-      "convertedSource": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07",
-      "pin": "ONNX conversion 2365baeacb507f821a0c8120fcee3d484dba7a07",
-      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
-      "delivery": "download on first use",
-      "review": "license-owner clarification pending for precise converted-weight scope/commercial redistribution; retain full pinned model agreement",
-      "notice": "licenses/multilingual/SENSEVOICE-MODEL-LICENSE.txt"
+      "engine": "Whisper Small",
+      "model": "Whisper Small q8 / fixed Korean transcription",
+      "modelId": "whisper-small-ko-q8",
+      "license": "MIT original Whisper; Apache-2.0 converted Xenova model card",
+      "publisher": "OpenAI / Xenova",
+      "source": "https://huggingface.co/Xenova/whisper-small/tree/2d67713f236afa48a18992566e7647f6ca848e13",
+      "pin": "2d67713f236afa48a18992566e7647f6ca848e13",
+      "delivery": "download on first use; multilingual and fixed Korean modes share the ONNX weights",
+      "review": "conversion and original licenses differ",
+      "notice": "licenses/multilingual/WHISPER-MIT.txt"
     },
     {
       "locale": "th",
@@ -174,7 +166,7 @@
       "publisher": "OpenAI / Xenova",
       "source": "https://huggingface.co/Xenova/whisper-small/tree/2d67713f236afa48a18992566e7647f6ca848e13",
       "pin": "2d67713f236afa48a18992566e7647f6ca848e13",
-      "delivery": "download on first use; only multilingual mode",
+      "delivery": "download on first use; multilingual and fixed Korean modes share the ONNX weights",
       "review": "conversion and original licenses differ",
       "notice": "licenses/multilingual/WHISPER-MIT.txt"
     }
@@ -259,7 +251,7 @@
     },
     {
       "name": "Sherpa-ONNX ASR-only",
-      "version": "1.12.32; Korean/Thai WASM",
+      "version": "1.12.32; Thai WASM",
       "license": "Apache-2.0 (runtime only; does not override model terms)",
       "source": "https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.32"
     },

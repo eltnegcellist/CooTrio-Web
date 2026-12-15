@@ -50,7 +50,7 @@ class EmmaAec3PcmCapture extends AudioWorkletProcessor {
         pcm.set(mic);
       }
     } else pcm.set(mic);
-    this.port.postMessage(pcm,[pcm.buffer]);
+    this.port.postMessage({pcm:pcm,firstFrame:currentFrame-(this.engine?.latencySamples ?? 0)}, [pcm.buffer]);
     return true;
   }
 }

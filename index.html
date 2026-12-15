@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="みつことば" />
   <link rel="icon" href="./icons/mitsukotoba-baby-abc-v2-192.png?v=20260930-icon-r1" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="./icons/mitsukotoba-baby-abc-v2-192.png?v=20260930-icon-r1" sizes="192x192" />
-  <link rel="stylesheet" href="./styles.css?v=20261207-grouped-history-r2" />
+  <link rel="stylesheet" href="./styles.css?v=20261213-v145-r2" />
   <title>みつことば</title>
 </head>
 <body>
@@ -532,10 +532,10 @@
             <label class="choice-setting-title" for="conversationSentenceCount">会話で読む文の数</label>
             <select id="conversationSentenceCount">
               <option value="1">1文</option>
-              <option value="3">3文</option>
-              <option value="continuous" selected>連続</option>
+              <option value="3" selected>3文</option>
+              <option value="continuous">連続</option>
             </select>
-            <p class="small muted">連続では同じ話題の英語を3文ずつ話します。</p>
+            <p class="small muted">連続では、英語のあと約6秒静かなままだと同じ話題の次の英語を話します。英語の途中で話したいときは下のボタンで止められます。</p>
           </div>
         </article>
 
@@ -664,11 +664,11 @@
             <span class="switch"><input id="keepAwake" type="checkbox" checked /><span></span></span>
           </label>
           <label class="toggle-line">
-            <span>実験：英語再生中もマイクを保持する</span>
-            <span class="switch"><input id="keepMicrophone" type="checkbox" aria-label="実験：英語再生中もマイクを保持する" /><span></span></span>
+            <span>英語再生中もマイクの接続を保つ</span>
+            <span class="switch"><input id="keepMicrophone" type="checkbox" checked aria-label="英語再生中もマイクの接続を保つ" /><span></span></span>
           </label>
-          <p class="small muted">実験中はEmmaの声が小さくなる場合があります。設定は次の英語返答から反映されます。画面オフを試す場合は「画面をスリープさせない」をオフにするか、手動でロックしてください。</p>
-          <p id="microphoneContinuityStatus" class="small muted" role="status" aria-live="polite">通常方式：音声再生時にマイクを再取得します。</p>
+          <p class="small muted">英語の再生中は声を認識しません。エマの音量が小さくなる場合は音楽とこの設定をオフにしてください。</p>
+          <p id="microphoneContinuityStatus" class="small muted" role="status" aria-live="polite">次の返答からマイクの接続を維持します。</p>
           <p class="small muted">画面ロック中や他のアプリ使用中の会話継続は、ブラウザの制限により保証できません。</p>
           <section id="developerConversationBgm" class="hidden" data-no-i18n>
             <h3>会話中の音楽</h3>
@@ -914,6 +914,6 @@
     </div>
   </main>
 
-  <script type="module" src="./src/app.js?v=20261207-grouped-history-r2"></script>
+  <script type="module" src="./src/app.js?v=20261213-v145-r2"></script>
 </body>
 </html>

@@ -35,5 +35,16 @@ export class SemanticLiteClient {
     for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(Error(message)); }
     this.pending.clear(); this.preparing = null;
   }
-  cancelPending() { if (this.pending.size) this.cancel(); }
+  cancelPending() {
+    if (!this.pending.size && !this.preparing) return;
+    if (this.ready && !this.preparing) {
+      for (const request of this.pending.values()) {
+        clearTimeout(request.timer);
+        request.reject(Error('意味判定を中止しました。'));
+      }
+      this.pending.clear();
+      return;
+    }
+    this.cancel();
+  }
 }

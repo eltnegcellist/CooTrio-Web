@@ -3,9 +3,10 @@ import {hasImportedAcftModel} from './acft-model-store.js';
 import {AdaptiveAcftClient} from './acft-client.js';
 export class MultilingualClient {
   constructor({workerFactory=()=>new Worker(new URL('./worker.js',import.meta.url),{type:'module'}),onStatus=()=>{},
-    threads='auto',languageDetection='once',semanticOnly=false}={}) {
+    threads='auto',languageDetection='once',semanticOnly=false,asrOnly=false}={}) {
     this.workerFactory=workerFactory;this.onStatus=onStatus;this.worker=null;this.pending=new Map();this.seq=0;this.ready=false;this.preparing=null;this.generation=0;
     this.semanticOnly=semanticOnly===true;
+    this.asrOnly=asrOnly===true;
     this.threadPreference=normalizeThreads(threads);
     this.languageDetection=normalizeLanguageDetection(languageDetection);
     this.cachedSpokenLanguage=null;this.lastDetectedSemanticLanguage=null;this.languageCacheEpoch=0;this.runtimeInfo=null;
@@ -20,7 +21,7 @@ export class MultilingualClient {
     };const fail=e=>{if(worker===this.worker)this.cancel(e.message||'Multilingual worker failed');};worker.onerror=fail;worker.onmessageerror=fail;}
     return new Promise((resolve,reject)=>{const requestId=++this.seq;
       const timer=setTimeout(()=>this.cancel('Model preparation timed out. Retry.'),timeout);
-      this.pending.set(requestId,{resolve,reject,timer});
+      this.pending.set(requestId,{resolve,reject,timer,type});
       try{this.worker.postMessage({type,requestId,...payload},transfer);}catch(e){this.cancel(e.message||'Multilingual dispatch failed');}
     });
   }
@@ -28,9 +29,9 @@ export class MultilingualClient {
     const token=this.generation;
     const op=(async()=>{
       const supported=globalThis.crossOriginIsolated===true && typeof globalThis.SharedArrayBuffer==='function';
-      const imported=!this.semanticOnly && supported && await hasImportedAcftModel();
+      const imported=!this.semanticOnly && !this.asrOnly && supported && await hasImportedAcftModel();
       if(token!==this.generation)throw Error('Language operation cancelled');
-      this.asrBackend=this.semanticOnly?'semantic-only':imported?'acft':'legacy';
+      this.asrBackend=this.semanticOnly?'semantic-only':this.asrOnly?'whisper-asr-only':imported?'acft':'legacy';
       if(imported)this.acft=new AdaptiveAcftClient({onStatus:this.onStatus});
       const info=await this.request('init',{threads:this.threadPreference,asrBackend:this.asrBackend});
       if(token!==this.generation)throw Error('Language operation cancelled');
@@ -69,6 +70,22 @@ export class MultilingualClient {
     return result;
   }
   resetSpeechLanguage(){this.cachedSpokenLanguage=null;this.lastDetectedSemanticLanguage=null;this.languageCacheEpoch++;}
+  rollbackSpeechLanguageIfUnset({hadCached=false,prevSemanticLanguage=null,expectedEpoch=null}={}){
+    if(expectedEpoch!==null && expectedEpoch!==this.languageCacheEpoch)return false;
+    const nextCached=hadCached ? this.cachedSpokenLanguage : null;
+    const rolledBack=this.cachedSpokenLanguage!==nextCached || this.lastDetectedSemanticLanguage!==prevSemanticLanguage;
+    this.cachedSpokenLanguage=nextCached;
+    this.lastDetectedSemanticLanguage=prevSemanticLanguage;
+    if(rolledBack){
+      this.languageCacheEpoch++;
+      this.onStatus({
+        stage:'speech-language-rollback',
+        cachedLanguage:this.cachedSpokenLanguage,
+        detectedLanguage:this.lastDetectedSemanticLanguage,
+      });
+    }
+    return rolledBack;
+  }
   setPerformance({threads=this.threadPreference,languageDetection=this.languageDetection}={}){
     const nextThreads=normalizeThreads(threads),nextDetection=normalizeLanguageDetection(languageDetection);
     if(nextThreads!==this.threadPreference){
@@ -85,5 +102,13 @@ export class MultilingualClient {
     try{acft?.cancel(message);}catch{}
     for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Error(message));}this.pending.clear();
   }
-  cancelPending(){if(this.pending.size||this.preparing)this.cancel();}
+  cancelPending(){
+    if(!this.pending.size && !this.preparing)return;
+    if(this.ready && !this.preparing && [...this.pending.values()].every(p=>p.type==='predict')){
+      for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Error('Language operation cancelled'));}
+      this.pending.clear();
+      return;
+    }
+    this.cancel();
+  }
 }

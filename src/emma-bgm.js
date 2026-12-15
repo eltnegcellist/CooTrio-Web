@@ -27,6 +27,9 @@ export class EmmaBgm {
     this.song = song;
     this.loop = loop;
     this.gain = context.createGain();
+    this.gain.channelCount = 1;
+    this.gain.channelCountMode = 'explicit';
+    this.gain.channelInterpretation = 'speakers';
     this.gain.gain.value = this.outputVolume();
     this.gain.connect(context.destination);
     this.setReference(reference);

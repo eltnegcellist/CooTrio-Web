@@ -1,5 +1,5 @@
-import {ADDITIONAL_LOCALES,ADDITIONAL_TRANSLATIONS,EXTRA_UI_ROWS} from './additional-translations.js?v=20261207-grouped-history';
-import {DEVELOPER_TRANSLATIONS} from './developer-translations.js';
+import {ADDITIONAL_LOCALES,ADDITIONAL_TRANSLATIONS,EXTRA_UI_ROWS} from './additional-translations.js?v=20261212-v1.4.5';
+import {DEVELOPER_TRANSLATIONS} from './developer-translations.js?v=resume-v145';
 import {appendOperationalMessages} from './operational-messages.js?v=20261020-ui-audit-v3';
 // Shared with Android. These are UI strings, never translations of user speech.
 export const CATALOG = [
@@ -13,6 +13,10 @@ export const CATALOG = [
 ["3文","3 sentences","3 Sätze","3 phrases","문장 3개","3 ประโยค"],
 ["連続","Continuous","Fortlaufend","En continu","연속","ต่อเนื่อง"],
 ["連続では同じ話題の英語を3文ずつ話します。", "Continuous mode speaks three English sentences at a time on the same topic.", "Im fortlaufenden Modus hörst du jeweils drei englische Sätze zum selben Thema.", "En mode continu, chaque réponse contient trois phrases en anglais sur le même sujet.", "연속 모드에서는 같은 주제로 영어 문장을 세 개씩 말해요.", "โหมดต่อเนื่องจะพูดภาษาอังกฤษครั้งละสามประโยคในหัวข้อเดิม"],
+["連続では同じ話題の英語を3文ずつ話します。英文のあいだの無音中か、ボタンを押して止めたときに声を聞き取ります。", "Continuous mode speaks three English sentences at a time on the same topic, listening between clips or when you tap Stop & listen.", "Im fortlaufenden Modus spricht Emma jeweils drei englische Sätze zum selben Thema und hört zwischen den Sätzen oder nach dem Stoppen zu.", "En mode continu, Emma prononce trois phrases en anglais sur le même sujet et écoute entre les extraits ou lorsque vous appuyez sur Arrêter et écouter.", "연속 모드에서는 같은 주제로 영어 문장을 세 개씩 말하며, 문장 사이나 멈추기 버튼을 눌렀을 때 목소리를 들어요.", "โหมดต่อเนื่อง จะพูดภาษาอังกฤษครั้งละ 3 ประโยคในหัวข้อเดิม และฟังเสียงคุณในช่วงพักระหว่างประโยคหรือเมื่อแตะหยุดแล้วฟัง"],
+["連続では、英語のあと約6秒静かなままだと同じ話題の次の英語を話します。英語の途中で話したいときは下のボタンで止められます。", "In continuous mode, if it stays quiet for about 6 seconds after English playback, Emma speaks the next phrase on the same topic. Tap the button below to stop and speak.", "Im fortlaufenden Modus spricht Emma nach etwa 6 Sekunden Stille den nächsten Satz zum selben Thema. Tippe unten, um zu stoppen und zu sprechen.", "En mode continu, après environ 6 secondes de silence, Emma dit la suite sur le même sujet. Appuyez ci-dessous pour arrêter et parler.", "연속 모드에서는 영어가 끝난 뒤 약 6초 동안 조용하면 같은 주제의 다음 영어를 말해요. 도중에 말하고 싶을 때는 아래 버튼으로 멈출 수 있어요.", "ในโหมดต่อเนื่อง หากเงียบประมาณ 6 วินาทีหลังจบภาษาอังกฤษ Emma จะพูดประโยคถัดไปในหัวข้อเดิม แตะปุ่มด้านล่างเพื่อหยุดแล้วพูด"],
+["途中で話しかけるときは下のボタンを押してください。", "To speak while Emma is talking, tap the button below.", "Tippe unten, wenn du während Emmas Antwort sprechen möchtest.", "Pour parler pendant qu’Emma parle, appuyez sur le bouton ci-dessous.", "Emma가 말하는 중에 말을 걸려면 아래 버튼을 눌러 주세요.", "หากต้องการพูดระหว่างที่ Emma กำลังพูด ให้แตะปุ่มด้านล่าง"],
+["話しかけると続けられます。静かなままだと6秒後に次の英語を話します。", "Speak anytime. If it stays quiet, the next English phrase plays in 6 seconds.", "Sprich einfach weiter. Bleibt es ruhig, folgt der nächste Satz in 6 Sekunden.", "Parlez quand vous voulez. S’il n’y a pas de voix, la suite démarre dans 6 secondes.", "지금 말하면 이어서 들어요. 조용하면 6초 뒤에 다음 영어를 말해요.", "พูดได้เลย หากยังเงียบอยู่ ประโยคภาษาอังกฤษถัดไปจะเล่นใน 6 วินาที"],
 ["（長押し）","(Press and hold)","(Gedrückt halten)","(Appui prolongé)","(길게 누르기)","(กดค้าง)"],
 ['バックグラウンドから戻った後の音声入力を確認しています。','Checking microphone input after returning to the app.','Mikrofoneingang nach der Rückkehr zur App prüfen.','Vérification du micro après le retour à l’application.','앱으로 돌아온 뒤 마이크 입력을 확인하고 있어요.','กำลังตรวจสอบไมโครโฟนหลังกลับเข้าแอป'],
 ['「呼びかけを始める」を押して再開してください。','Tap Start talking to restart the microphone.','Tippe auf Gespräch starten, um das Mikrofon neu zu starten.','Appuyez sur Commencer à parler pour redémarrer le micro.','마이크를 다시 시작하려면 대화 시작을 눌러 주세요.','แตะเริ่มพูดคุยเพื่อเปิดไมโครโฟนอีกครั้ง'],
@@ -200,6 +204,8 @@ export const CATALOG = [
 ['呼びかけを始める','Start talking','Gespräch starten','Commencer à parler','대화 시작','เริ่มพูดคุย'],
 ['ここを押してEmmaとおしゃべり','Tap here to talk with Emma','Hier mit Emma sprechen','Appuyez ici pour parler avec Emma','여기를 눌러 Emma와 대화해요','แตะที่นี่เพื่อคุยกับ Emma'],
 ['今すぐAIが返事する','Reply now','Jetzt antworten','Répondre maintenant','지금 답하기','ตอบตอนนี้'],
+['英文を止めて聞く','Stop English & listen','Englisch stoppen & zuhören','Arrêter l’anglais et écouter','영어 멈추고 듣기','หยุดภาษาอังกฤษแล้วฟัง'],
+['AIの話を止めて話しかける','Stop AI & speak','KI stoppen & sprechen','Arrêter l’IA et parler','AI 멈추고 말하기','หยุด AI แล้วพูด'],
 ['呼びかけを止める','Stop talking','Gespräch beenden','Arrêter la conversation','대화 중지','หยุดพูดคุย'],
 ['スキップ','Skip','Überspringen','Passer','건너뛰기','ข้าม'],
 ['次へ','Next','Weiter','Suivant','다음','ถัดไป'],

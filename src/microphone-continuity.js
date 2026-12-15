@@ -1,10 +1,12 @@
-// Developer-only experiment: keep the already-granted MediaStream alive across
-// English playback. This does not override browser background suspension.
+// Reuse the granted stream by default. An explicit developer opt-out keeps
+// the old route for devices that lower speaker volume during capture.
+// Hidden-tab source recovery requires a separate, explicit opt-in.
 export const MIC_CONTINUITY_KEY = 'emma_web_persistent_microphone_experiment_v1';
 
-export function persistentMicrophoneEnabled(storage) {
-  try { return storage?.getItem(MIC_CONTINUITY_KEY) === 'true'; }
-  catch { return false; }
+export function persistentMicrophoneEnabled(storage, {explicit = false} = {}) {
+  let value;
+  try { value = storage?.getItem(MIC_CONTINUITY_KEY); } catch {}
+  return explicit ? value === 'true' : value !== 'false';
 }
 
 export function shouldReleaseMicrophoneForReply({running, hasMicrophone, persistent}) {

@@ -5,8 +5,8 @@
  * Whisper/ACFT engine entirely separate. These six Streaming checkpoints
  * are the MIT-licensed Moonshine catalog models; not legacy Community Base.
  *
- * Only 'en' multilingual may use Whisper; fixed locales fail closed if their
- * adopted offline ASR is not ready. Never route them through auto Whisper.
+ * Korean uses Whisper with explicit language selection. Fixed locales fail
+ * closed if their selected local recognizer is unavailable.
  */
 import {MoonshineAsrClient} from '../asr-client.js';
 export const MOONSHINE_SPECIALIST_LANGUAGES=Object.freeze(
@@ -54,19 +54,18 @@ export async function createSpecialistMoonshine(locale,{onProgress=()=>{}}={}){
 
 /**
  * All ten fixed-language modes, excluding existing Japanese and multilingual.
- * This is the product-wide ASR allowlist. No fixed mode may call Whisper.
+ * These routes always use their explicitly selected recognizer and locale.
  */
 export const FIXED_ASR_LANGUAGES=Object.freeze(['de','fr','es','zh','ko','th','hi','ar','vi','tl']);
 export const FIXED_ASR_MODELS=Object.freeze({
   de:'moonshine-small-streaming-de',fr:'vosk-small-fr-0.22',
   es:'moonshine-small-streaming-es',zh:'moonshine-tiny-streaming-zh',
-  ko:'sensevoice-small-ko-int8',th:'pengchengstarling-th',
+  ko:'whisper-small-ko-q8',th:'pengchengstarling-th',
   hi:'vosk-small-hi-0.22',ar:'moonshine-tiny-streaming-ar',
   vi:'moonshine-tiny-streaming-vi',tl:'moonshine-tiny-streaming-tl'
 });
 /**
- * Fail closed if a fixed-locale ASR is not yet installed. In particular ko/th
- * must never use the old (Whisper) fallback. Each returned engine handles
+ * Fail closed if the selected fixed-locale ASR is unavailable. Each adapter handles
  * Float32Array 16kHz mono and has transcribe/close.
  */
 export async function createFixedLocaleAsr(locale,{onProgress=()=>{},voskArchive=null}={}){
@@ -78,8 +77,32 @@ export async function createFixedLocaleAsr(locale,{onProgress=()=>{},voskArchive
     return createVoskFixedAsr(locale,{archive:voskArchive,onProgress});
   }
   if(locale==='ko'){
-    const {createSenseVoiceKoreanAsr}=await import('./sensevoice-asr.js');
-    return createSenseVoiceKoreanAsr({onProgress});
+    if(typeof Worker!=='function')throw Error('Korean Whisper requires a browser Worker');
+    const {MultilingualClient}=await import('./client.js');
+    const client=new MultilingualClient({asrOnly:true,onStatus:onProgress});
+    let closed=false;
+    try{
+      await client.prepare();
+      if(client.runtimeInfo?.source!=='whisper-small-asr-only')
+        throw Error('Unexpected Korean Whisper runtime');
+      return {
+        locale,model:FIXED_ASR_MODELS[locale],family:'whisper',
+        ready:{architecture:'whisper-small-q8',license:'Apache-2.0'},
+        async transcribe(audio){
+          if(closed)throw Error('Korean Whisper is closed');
+          const result=await client.transcribe(audio,locale);
+          if(result.detectedLanguage!==locale)throw Error('Unexpected Korean Whisper language');
+          return result.text;
+        },
+        close(){
+          closed=true;
+          client.cancel('Korean Whisper is closed');
+        }
+      };
+    }catch(error){
+      client.cancel();
+      throw error;
+    }
   }
   if(locale==='th'){
     const {createPengChengThaiAsr}=await import('./pengcheng-asr.js');

@@ -21,7 +21,7 @@ class BgmPcmCapture extends AudioWorkletProcessor {
     if (!microphone) return true;
     const pcm = new Float32Array(microphone.length);
     this.filter.process(microphone, playback?.[0], pcm);
-    this.port.postMessage(pcm, [pcm.buffer]);
+    this.port.postMessage({pcm:pcm,firstFrame:currentFrame}, [pcm.buffer]);
     return true;
   }
 }
